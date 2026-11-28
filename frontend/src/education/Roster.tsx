@@ -17,7 +17,7 @@ export function Roster({ courseId }: { courseId: string }) {
     <div className="edu-section-bar"><h2>Ученики курса</h2><button className="edu-primary" onClick={() => setAdd(true)}><UserPlus />Добавить ученика</button></div>
     <Feedback message={students.error || change.error} />
     {students.loading && <Loading />}
-    {students.data?.items.length === 0 && <Empty icon={<UsersRound />} title="Учеников пока нет"><p>Найдите ученика по имени и добавьте в курс.</p></Empty>}
+    {students.data?.items.length === 0 && <Empty icon={<UsersRound />} title="Учеников пока нет" />}
     {students.data?.items.map(student => <div key={student.studentId} className="edu-row">
       <span className="edu-symbol"><UsersRound /></span>
       <div className="edu-grow"><strong>{student.displayName}</strong><small>{student.blocked ? 'Аккаунт заблокирован' : student.canSendMessages ? 'Может писать в чат' : 'Чат только для чтения'}</small></div>

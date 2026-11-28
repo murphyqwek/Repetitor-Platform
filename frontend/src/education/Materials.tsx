@@ -9,7 +9,7 @@ import { type Page, type Course, type Material, type Folder, type LibraryContent
 type Entry = { kind: 'files' | 'folders'; id: string; name: string };
 type Edit = { type: 'create' | 'upload' } | { type: 'rename' | 'move' | 'remove' | 'access'; entry: Entry };
 
-export function CourseMaterials({ courseId }: { courseId: string }) {
+export function CourseMaterials({ courseId, openLibrary }: { courseId: string; openLibrary?: () => void }) {
   const path = `/courses/${courseId}/materials`;
   const first = useResource<Page<Material>>(path);
   const [extra, setExtra] = useState<Page<Material>>();
@@ -18,10 +18,12 @@ export function CourseMaterials({ courseId }: { courseId: string }) {
   const cursor = page?.nextCursor;
   const files = [...(first.data?.items || []), ...(extra?.items || [])];
   return <>
-    <div className="edu-section-bar"><h2>Доступные материалы</h2></div>
+    <div className="edu-section-bar"><h2>Материалы курса</h2>
+      {openLibrary && <button type="button" className="edu-button" onClick={openLibrary}><FolderOpen />Открыть библиотеку</button>}
+    </div>
     {first.loading && <Loading />}
     <Feedback message={first.error || more.error} />
-    {first.data && files.length === 0 && <Empty icon={<FolderOpen />} title="Материалов пока нет"><p>Файлы появятся, когда преподаватель откроет доступ для курса.</p></Empty>}
+    {first.data && files.length === 0 && <Empty icon={<FolderOpen />} title="Материалов пока нет" />}
     {files.map(file => <FileRow key={file.id} item={file} url={download(file.downloadUrl || `${path}/files/${file.id}/content`)} />)}
     {cursor && <button className="edu-button edu-more" disabled={more.busy} onClick={() => void more.run(async () => {
       const next = await request<Page<Material>>(`${path}?cursor=${encodeURIComponent(cursor)}`);
@@ -63,9 +65,7 @@ export function Library({ user }: { user: Profile }) {
       </div>
       <Feedback message={content.error} />
       {content.loading && <Loading />}
-      {content.data && !content.data.folders.length && !content.data.files.length && <Empty icon={<FolderOpen />} title="В папке пусто">
-        <p>Загрузите файл или создайте вложенную папку.</p>
-      </Empty>}
+      {content.data && !content.data.folders.length && !content.data.files.length && <Empty icon={<FolderOpen />} title="В папке пусто" />}
       {content.data?.folders.map(folder => <div key={folder.id} className="edu-row">
         <span className="edu-symbol"><FolderOpen /></span>
         <button className="edu-row-title edu-grow" onClick={() => setCrumbs([...crumbs, folder])}>{folder.name}</button>

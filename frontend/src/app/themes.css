@@ -9,13 +9,13 @@
 }
 
 :root[data-theme="orange"] {
-  --page: #fdf9f4;
-  --blush: #f8eadd;
-  --border: #ead5c4;
-  --accent: #934f28;
-  --accent-hover: #7c4121;
-  --ink: #3b3029;
-  --secondary: #6f5747;
+  --page: #fff8f4;
+  --blush: #fbe5d9;
+  --border: #efd0be;
+  --accent: #ae4820;
+  --accent-hover: #8c3617;
+  --ink: #382b27;
+  --secondary: #705249;
 }
 
 :root[data-theme="red"] {

@@ -136,8 +136,7 @@ export function Chat({ course, user, manage }: { course: Course; user: Profile; 
 
   const sorted = [...messages].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id.localeCompare(b.id));
   return <div className="edu-chat">
-    <div className="edu-section-bar"><div><h2>Чат курса</h2>
-      <span className="edu-chat-status"><i data-connected={connected} />{connected ? 'На связи' : 'Подключение…'}</span></div>
+    <div className="edu-section-bar"><h2>Чат курса</h2>
       {manage && <label className="edu-chat-mode"><span>Режим чата</span><select value={mode} disabled={settings.busy} onChange={event => {
         const value = event.currentTarget.value as Course['chatMode'];
         void settings.run(async () => { await request(`${path}/settings`, 'PATCH', { mode: value }); setMode(value); });
@@ -147,9 +146,7 @@ export function Chat({ course, user, manage }: { course: Course; user: Profile; 
     <div className="edu-chat-messages" ref={viewport} aria-label="Сообщения курса">
       {cursor && <button className="edu-button edu-more" disabled={older.busy} onClick={loadOlder}>Более ранние сообщения</button>}
       {loading && <Loading />}
-      {!loading && !historyError && !messages.length && <Empty icon={<MessageSquare />} title="Сообщений пока нет">
-        {canWrite && <p>Напишите первое сообщение в чат курса.</p>}
-      </Empty>}
+      {!loading && !historyError && !messages.length && <Empty icon={<MessageSquare />} title="Сообщений пока нет" />}
       {sorted.map(message => <div key={message.id} className="edu-message" data-own={message.author.id === user.id || undefined}>
         <div className="edu-message-meta"><strong>{message.author.id === user.id ? 'Вы' : message.author.displayName}</strong><small>{clock(message.createdAt)}</small>
           {manage && (user.roles.includes('ADMIN') || message.author.role === 'STUDENT' || message.author.id === user.id) &&
@@ -171,7 +168,12 @@ export function Chat({ course, user, manage }: { course: Course; user: Profile; 
         <button type="button" className="edu-icon" aria-label="Прикрепить файл" title="Прикрепить файл" disabled={upload.busy || send.busy || files.length >= 5}
           onClick={() => picker.current?.click()}><Paperclip /></button>
         <textarea aria-label="Сообщение" placeholder="Напишите сообщение…" rows={2} maxLength={4000} value={text} disabled={send.busy}
-          onChange={event => { pending.current = null; setText(event.target.value); }} />
+          onChange={event => { pending.current = null; setText(event.target.value); }}
+          onKeyDown={event => {
+            if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            if (!event.repeat) event.currentTarget.form?.requestSubmit();
+          }} />
         <button className="edu-primary" aria-label="Отправить сообщение" disabled={send.busy || upload.busy || (!text.trim() && !files.length)}><Send /><span>Отправить</span></button>
       </div>
       {upload.busy && <small className="edu-muted" role="status">Загрузка вложений…</small>}

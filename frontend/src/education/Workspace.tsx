@@ -61,30 +61,34 @@ export function Workspace() {
 
   return <div className="education-shell">
     <aside className="edu-sidebar">
-      <Link href="/learn" className="edu-brand"><BookOpen /><span>репетитор</span><i /></Link>
+      <Link href="/learn" className="edu-brand"><BookOpen />репетитор</Link>
       <nav aria-label="Учебный кабинет">
         {navigation.map(({ id, label, icon: Icon }) => <button key={id} type="button"
           aria-current={section === id ? 'page' : undefined} onClick={() => navigate(id)}><Icon />{label}</button>)}
       </nav>
       <ThemePicker />
-      <div className="edu-sidebar-foot"><Link href="/account" aria-label={`Аккаунт: ${name}`} className="edu-avatar">{initials}</Link>
-        <div><Link href="/account">{name}</Link><small>{admin ? 'Администратор' : teacher ? 'Преподаватель' : 'Ученик'}</small></div>
+      <div className="edu-sidebar-foot">
+        <Link href="/account" aria-label={`Аккаунт: ${name}`} className="edu-profile-link">
+          <span className="edu-avatar" aria-hidden="true">{initials}</span>
+          <span className="edu-profile-label"><strong>{name}</strong><small>{admin ? 'Администратор' : teacher ? 'Преподаватель' : 'Ученик'}</small></span>
+        </Link>
         <button className="edu-icon" aria-label="Выйти" title="Выйти" disabled={logout.busy}
           onClick={() => void logout.run(api.logout)}><LogOut /></button>
       </div>
     </aside>
     <main className="edu-main">
       <Feedback message={logout.error} />
-      {section === 'courses' && (courseId ? <CourseRoom key={courseId} id={courseId} user={user} back={() => setCourseId(undefined)} />
+      {section === 'courses' && (courseId ? <CourseRoom key={courseId} id={courseId} user={user}
+        back={() => setCourseId(undefined)} openLibrary={() => navigate('library')} />
         : <Courses user={user} open={setCourseId} />)}
-      {section === 'calendar' && <><PageHeading title="Расписание" description="Ваши занятия по московскому времени" /><Schedule /></>}
-      {section === 'library' && <><PageHeading title="Библиотека" description="Учебные файлы и доступ к ним из курсов" /><Library user={user} /></>}
+      {section === 'calendar' && <><PageHeading title="Расписание" /><Schedule /></>}
+      {section === 'library' && <><PageHeading title="Библиотека" /><Library user={user} /></>}
     </main>
   </div>;
 }
 
-function PageHeading({ title, description, children }: { title: string; description?: string; children?: React.ReactNode }) {
-  return <header className="edu-heading"><div><h1>{title}</h1>{description && <p>{description}</p>}</div>{children}</header>;
+function PageHeading({ title, children }: { title: string; children?: React.ReactNode }) {
+  return <header className="edu-heading"><h1>{title}</h1>{children}</header>;
 }
 
 function Courses({ user, open }: { user: Profile; open: (id: string) => void }) {
@@ -104,7 +108,7 @@ function Courses({ user, open }: { user: Profile; open: (id: string) => void }) 
   function select(value: Scope) { setScope(value); setExtra(undefined); }
 
   return <>
-    <PageHeading title="Курсы" description="Откройте курс, чтобы посмотреть занятия, материалы и чат">
+    <PageHeading title="Курсы">
       {isManager && <button className="edu-primary" onClick={() => setShowCreate(true)}><Plus />Создать курс</button>}
     </PageHeading>
     {scopes.length > 1 && <div className="edu-tabs" aria-label="Тип курсов">
@@ -112,10 +116,7 @@ function Courses({ user, open }: { user: Profile; open: (id: string) => void }) 
     </div>}
     <Feedback message={courses.error || more.error} />
     {courses.loading && <Loading />}
-    {courses.data && items.length === 0 && <Empty icon={<BookOpen />} title="Здесь пока нет курсов">
-      <p>{isManager ? 'Создайте курс и добавьте в него учеников.' : 'Курсы появятся после зачисления преподавателем.'}</p>
-      {isManager && <button className="edu-button" onClick={() => setShowCreate(true)}><Plus />Создать курс</button>}
-    </Empty>}
+    {courses.data && items.length === 0 && <Empty icon={<BookOpen />} title="Курсов пока нет" />}
     <div className="edu-course-grid">
       {items.map((course, index) => <button key={course.id} className="edu-course-card" data-color={index % 3} onClick={() => open(course.id)}>
         <span className="edu-card-icon"><BookOpen /></span><strong>{course.title}</strong>
@@ -155,7 +156,7 @@ function CourseForm({ user, course, saved, close }: { user: Profile; course?: Co
   </form></Modal>;
 }
 
-function CourseRoom({ id, user, back }: { id: string; user: Profile; back: () => void }) {
+function CourseRoom({ id, user, back, openLibrary }: { id: string; user: Profile; back: () => void; openLibrary: () => void }) {
   const course = useResource<Course>(`/courses/${id}`);
   const [tab, setTab] = useState<CourseTab>('schedule');
   const [dialog, setDialog] = useState<'rename' | 'delete'>();
@@ -182,7 +183,7 @@ function CourseRoom({ id, user, back }: { id: string; user: Profile; back: () =>
     </div>
     {tab === 'schedule' && <Schedule courseId={id} manage={manage} />}
     {tab === 'roster' && <Roster courseId={id} />}
-    {tab === 'materials' && <CourseMaterials courseId={id} />}
+    {tab === 'materials' && <CourseMaterials courseId={id} openLibrary={manage ? openLibrary : undefined} />}
     {tab === 'chat' && <Chat course={current} user={user} manage={manage} />}
     {dialog === 'rename' && <CourseForm user={user} course={current} close={() => setDialog(undefined)} saved={() => course.reload()} />}
     {dialog === 'delete' && <Modal title="Удалить курс?" close={() => setDialog(undefined)}>

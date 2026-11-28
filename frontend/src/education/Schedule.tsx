@@ -37,7 +37,7 @@ export function Schedule({ courseId, manage = false }: { courseId?: string; mana
   function saved() { setPlan(undefined); calendar.reload(); series.reload(); }
 
   return <>
-    <div className="edu-section-bar"><div><h2>{monthName(month)}</h2><span className="edu-muted">Время московское</span></div>
+    <div className="edu-section-bar"><div className="edu-inline"><h2>{monthName(month)}</h2><span className="edu-muted">МСК</span></div>
       <div className="edu-inline">
         <button className="edu-icon" aria-label="Предыдущий месяц" onClick={() => changeMonth(-1)}><ChevronLeft /></button>
         <button className="edu-button" onClick={() => { setMonth(today.slice(0, 7)); setSelected(today); }}>Сегодня</button>

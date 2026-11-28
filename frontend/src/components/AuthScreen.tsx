@@ -5,7 +5,7 @@ import { ThemePicker } from './ThemePicker';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, BookOpen, Check, Eye, EyeOff, Info, LoaderCircle, LogOut, LockKeyhole } from 'lucide-react';
+import { ArrowRight, BookOpen, Check, Eye, EyeOff, Info, LoaderCircle, LogOut, LockKeyhole } from 'lucide-react';
 import { api, ApiError, errorMessage, type Profile } from '../api';
 import { validateCredentials } from '../validation';
 
@@ -14,6 +14,11 @@ type Errors = Record<string, string>;
 const policyVersion = process.env.NEXT_PUBLIC_POLICY_VERSION || 'draft';
 const termsUrl = process.env.NEXT_PUBLIC_TERMS_URL || '/terms';
 const privacyUrl = process.env.NEXT_PUBLIC_PRIVACY_URL || '/privacy';
+
+function landingPath(user: Profile) {
+  if (!user.nameRequested) return '/profile/complete';
+  return user.roles.some(role => role === 'TEACHER' || role === 'STUDENT' || role === 'ADMIN') ? '/learn' : '/account';
+}
 
 function Field({ name, label, hint, error, children }: {
   name: string; label: string; hint?: string; error?: string; children: ReactNode;
@@ -45,29 +50,24 @@ function Password({ name = 'password', label = 'Пароль', registration = fa
 
 function StudyPanel() {
   return <aside className="study-panel" aria-label="О платформе">
-    <Link href="/login" className="brand"><span className="brand-symbol"><BookOpen /></span>репетитор<span className="brand-dot" /></Link>
+    <Link href="/login" className="brand"><span className="brand-symbol"><BookOpen /></span>репетитор</Link>
     <div className="study-story">
-      <p className="eyebrow">Ваше пространство для занятий</p>
       <h2>Уроки, задания<br />и всё между ними</h2>
-      <p className="story-description">Учитесь с преподавателем, возвращайтесь<br className="desktop-break" /> к материалам и следите за своим прогрессом</p>
       <div className="notebook-scene" aria-hidden="true">
         <div className="notebook-back" />
         <div className="notebook">
           <div className="notebook-spine" />
           <span className="notebook-caption">Математика</span>
-          <p>Больше<br />понимания</p>
           <svg className="notebook-graph" viewBox="0 0 260 148" fill="none">
             <path d="M16 126H244M40 142V8" stroke="currentColor" opacity=".4" />
             <path d="M22 98C64 138 94 128 122 83S173 7 231 30" stroke="currentColor" strokeWidth="2.5" />
             <circle cx="123" cy="82" r="5" fill="currentColor" />
             <path d="M123 88V125M45 82H117" stroke="currentColor" strokeDasharray="3 5" opacity=".5" />
           </svg>
-          <span className="notebook-footer">От вопроса к решению</span>
         </div>
         <div className="bookmark" />
       </div>
     </div>
-    <p className="study-footer">Для учеников, родителей и преподавателей</p>
   </aside>;
 }
 
@@ -93,9 +93,9 @@ export function AuthScreen({ mode, invitationCode = '' }: { mode: Mode; invitati
         const user = await api.session();
         if (!active) return;
         setProfile(user);
-        if (mode === 'profile' && user.nameRequested) router.replace('/account');
-        else if (mode !== 'profile' && mode !== 'account') router.replace(user.nameRequested ? '/account' : '/profile/complete');
-        else if (mode === 'account' && !user.nameRequested) router.replace('/profile/complete');
+        if (!user.nameRequested) {
+          if (mode !== 'profile') router.replace('/profile/complete');
+        } else if (mode !== 'account') router.replace(landingPath(user));
       } catch (error) {
         if (!active) return;
         if (mode === 'profile' || mode === 'account') {
@@ -137,15 +137,15 @@ export function AuthScreen({ mode, invitationCode = '' }: { mode: Mode; invitati
     setBusy(true);
     try {
       if (mode === 'profile') {
-        await api.profile({ firstName: value('firstName').trim(), surname: value('surname').trim(), patronymic: value('patronymic').trim() });
-        router.replace('/account');
+        const user = await api.profile({ firstName: value('firstName').trim(), surname: value('surname').trim(), patronymic: value('patronymic').trim() });
+        router.replace(landingPath(user));
       } else {
         const credentials = { login: value('login').trim(), password: value('password') };
         if (mode === 'parent') await api.parent({ ...credentials, invitationCode: value('invitationCode').trim().toUpperCase(), policyVersion });
         else if (mode === 'teacher') await api.teacher(invitationCode, { ...credentials, policyVersion });
         else await api.login(credentials.login, credentials.password);
         const user = await api.me();
-        router.replace(user.nameRequested ? '/account' : '/profile/complete');
+        router.replace(landingPath(user));
       }
     } catch (error) { setFailure(errorMessage(error)); }
     finally { setBusy(false); }
@@ -159,30 +159,22 @@ export function AuthScreen({ mode, invitationCode = '' }: { mode: Mode; invitati
     finally { setBusy(false); }
   }
 
-  const title = mode === 'parent' ? 'Начнём знакомство' : mode === 'teacher' ? 'Кабинет преподавателя'
-    : mode === 'profile' ? 'Как к вам обращаться?' : mode === 'account' ? 'Вы в своём кабинете' : 'Вход в кабинет';
-  const description = mode === 'parent' ? 'Создайте аккаунт родителя по коду от преподавателя'
-    : mode === 'teacher' ? 'Создайте аккаунт по приглашению администратора'
-    : mode === 'profile' ? 'Укажите имя и фамилию, чтобы продолжить. Отчество необязательно.'
-    : mode === 'account' ? 'Вход выполнен. Здесь появятся разделы вашей платформы.' : 'Продолжайте занятия там, где остановились';
+  const title = mode === 'parent' ? 'Регистрация' : mode === 'teacher' ? 'Регистрация преподавателя'
+    : mode === 'profile' ? 'Заполнение профиля' : mode === 'account' ? 'Аккаунт' : 'Вход в кабинет';
 
   return <div className="auth-layout">
     <a className="skip-link" href="#auth-form">Перейти к форме</a>
     <StudyPanel />
     <main className="auth-main">
       <header className="auth-navigation">
-        <Link className="mobile-brand brand" href="/login">репетитор<span className="brand-dot" /></Link>
-        {mode === 'login' ? <p>Первый раз здесь? <Link href="/register">Создать аккаунт <ArrowRight /></Link></p>
-          : registration ? <p>Уже есть аккаунт? <Link href="/login">Войти <ArrowRight /></Link></p>
-          : <button className="text-button" disabled={busy} onClick={logout}>Выйти <LogOut /></button>}
+        <Link className="mobile-brand brand" href="/login">репетитор</Link>
+        {mode === 'profile' && <button className="text-button" disabled={busy} onClick={logout}>Выйти <LogOut /></button>}
         <ThemePicker />
       </header>
       <section className={`form-section ${registration ? 'registration-section' : ''}`} id="auth-form" aria-labelledby="auth-title">
-        {mode === 'parent' && <Link className="back-link" href="/login"><ArrowLeft /> К входу</Link>}
         <div className="form-heading">
           <span className="form-mark">{mode === 'account' ? <Check /> : <LockKeyhole />}</span>
           <h1 id="auth-title">{title}</h1>
-          <p>{description}</p>
         </div>
         {failure && <div className="error-notice" role="alert" tabIndex={-1} ref={alertRef}><Info /><span>{failure}</span></div>}
         {checking && (mode === 'teacher' || mode === 'profile' || mode === 'account')
@@ -194,8 +186,8 @@ export function AuthScreen({ mode, invitationCode = '' }: { mode: Mode; invitati
               <h2>{[profile?.firstName, profile?.surname].filter(Boolean).join(' ') || profile?.login}</h2>
               <p>{profile?.roles.map(role => ({ PARENT: 'Родитель', TEACHER: 'Преподаватель', STUDENT: 'Ученик', ADMIN: 'Администратор' })[role]).join(', ')}</p>
               <p className="account-login">Логин: {profile?.login}</p>
-              {profile?.roles.some(role => role === 'TEACHER' || role === 'STUDENT' || role === 'ADMIN') &&
-                <Link className="primary-button" href="/learn">Открыть учебный кабинет <ArrowRight /></Link>}
+              {profile && landingPath(profile) === '/learn' &&
+                <Link className="primary-button" href="/learn">К курсам <ArrowRight /></Link>}
               <button className="secondary-button" disabled={busy} onClick={logout}>Выйти из аккаунта</button>
             </div> : <form ref={formRef} onSubmit={submit} noValidate aria-busy={busy}>
               <fieldset disabled={busy}>
@@ -226,10 +218,13 @@ export function AuthScreen({ mode, invitationCode = '' }: { mode: Mode; invitati
                   : <>{mode === 'login' ? 'Войти' : mode === 'profile' ? 'Сохранить и продолжить' : 'Создать аккаунт'}<ArrowRight /></>}</button>
               </fieldset>
             </form>}
-        {mode === 'login' && <details className="help-details"><summary>Не получается войти?</summary><p>Ученику логин и пароль выдаёт родитель. Если вы родитель или преподаватель и забыли данные, обратитесь к администратору платформы.</p></details>}
-        {mode === 'parent' && <div className="registration-note"><Info /><p>Аккаунт ученика создаётся после заявки родителя. Преподаватель регистрируется по ссылке администратора.</p></div>}
+        {mode === 'login' && <div className="auth-assistance">
+          <details className="help-details"><summary>Не получается войти?</summary><p>Ученику логин и пароль выдаёт родитель. Если вы родитель или преподаватель и забыли данные, обратитесь к администратору платформы.</p></details>
+          <Link className="auth-assistance-link" href="/register">Создать аккаунт</Link>
+        </div>}
+        {registration && <div className="auth-assistance"><Link className="auth-assistance-link" href="/login">Ко входу</Link></div>}
       </section>
-      <footer className="auth-footer"><span>Занятия с репетитором</span><span className="footer-rule" /><a href={privacyUrl} target="_blank" rel="noopener noreferrer">Конфиденциальность</a></footer>
+      <footer className="auth-footer"><a href={privacyUrl} target="_blank" rel="noopener noreferrer">Конфиденциальность</a></footer>
     </main>
   </div>;
 }
