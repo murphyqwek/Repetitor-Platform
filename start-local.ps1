@@ -1,5 +1,7 @@
 #Requires -Version 7.0
 
+param([switch]$OnlineLesson)
+
 $ErrorActionPreference = 'Stop'
 Push-Location -LiteralPath $PSScriptRoot
 try {
@@ -23,6 +25,23 @@ try {
             chmod 600 .env
             if ($LASTEXITCODE -ne 0) { throw 'Unable to restrict permissions on .env.' }
         }
+    }
+
+    if ($OnlineLesson) {
+        $lessonSecrets = @(
+            'LESSON_DB_PASSWORD', 'LESSON_MONGO_ROOT_PASSWORD', 'LESSON_MONGO_PASSWORD',
+            'LESSON_MONGO_REPLICA_KEY', 'LESSON_S3_SECRET_KEY', 'LIVEKIT_API_KEY', 'LIVEKIT_API_SECRET'
+        )
+        $dotenv = Get-Content -LiteralPath '.env' -Raw
+        foreach ($name in $lessonSecrets) {
+            if ($dotenv -match "(?m)^$name=\S+\s*$") { continue }
+            $secret = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).ToLowerInvariant()
+            if ($dotenv -match "(?m)^$name=[^\r\n]*") {
+                $dotenv = $dotenv -replace "(?m)^$name=[^\r\n]*", "$name=$secret"
+            }
+            else { $dotenv = $dotenv.TrimEnd() + "`n$name=$secret`n" }
+        }
+        Set-Content -LiteralPath '.env' -Value $dotenv -NoNewline
     }
 
     $keyDir = Join-Path $PSScriptRoot '.local-docker'
@@ -50,7 +69,8 @@ try {
         }
     }
 
-    docker compose up -d --build --wait --wait-timeout 240
+    $profiles = if ($OnlineLesson) { @('--profile', 'lesson') } else { @() }
+    docker compose @profiles up -d --build --wait --wait-timeout 240
     if ($LASTEXITCODE -ne 0) { throw 'Docker Compose failed to start the local stack.' }
     Write-Host 'Platform: http://localhost:8090'
 }

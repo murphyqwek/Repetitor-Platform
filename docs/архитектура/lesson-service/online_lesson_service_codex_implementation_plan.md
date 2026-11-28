@@ -7,7 +7,7 @@
 
 ## Этап 0. Проверка технических рисков и репозитория
 **Что:** подтвердить совместимость, не начинать основную бизнес-логику.
-**Как:** проверить реальные versions, JWT/cookie/CSRF, internal service auth, existing outbox, course/schedule mutations. Изолированные PoC: LiveKit real server create/delete/token/mute/update, auto-create off и stale token against retired room, browser WSS/ICE/TURN; Mongo single-node replica set transaction + receipt atomic rollback; Angular React wrapper Excalidraw onChange/updateScene/addFiles, remote update feedback, versions/bindings/order, per-user undo, page switch, PDF.js raster, LaTeX/graphs/geometric tools feasibility. Зафиксировать версии, лицензии сторонних extensions, measured results, deployment ports. Не встраивать непроверенное стороннее расширение. При невозможности math tool сообщить gap, не выкидывать ТЗ.
+**Как:** проверить реальные versions, JWT/cookie/CSRF, internal service auth, existing outbox, course/schedule mutations. Изолированные PoC: LiveKit real server create/delete/token/mute/update, auto-create off и stale token against retired room, browser WSS/ICE/TURN; Mongo single-node replica set transaction + receipt atomic rollback; Next.js client component Excalidraw onChange/updateScene/addFiles, remote update feedback, versions/bindings/order, per-user undo, page switch, PDF.js raster, LaTeX/graphs/geometric tools feasibility. Зафиксировать версии, лицензии сторонних extensions, measured results, deployment ports. Не встраивать непроверенное стороннее расширение. При невозможности math tool сообщить gap, не выкидывать ТЗ.
 **DoD:** reproducible commands, PoC report, known risks and decisions, no unverified production claims. **Tests:** T01.03, T06.01–03 smoke, T12.04, T17.03 partial.
 
 ## Этап 1. Инициализация сервиса и инфраструктура
@@ -57,7 +57,7 @@
 
 ## Этап 10. Board object synchronization
 **Что:** OCC, batch atomics, dedup, revision gap recovery, cursors and undo.
-**Как:** implement CREATE/UPDATE/DELETE/RESTORE/LOCK/UNLOCK and validation; element version vs page revision, compare-and-set, atomic Mongo receipt, retry uncertain commit, ACK then broadcast. Size/rate/queue limits, compact receipts, bounded data. Cursor/selection/hand in memory; revision heartbeat10s. Client contract harness subscribe-buffer-snapshot, retry original command, no offline edits, own undo as inverse with expected versions. Test complex Excalidraw binding/order and remote update feedback; coordinate actual Angular implementation.
+**Как:** implement CREATE/UPDATE/DELETE/RESTORE/LOCK/UNLOCK and validation; element version vs page revision, compare-and-set, atomic Mongo receipt, retry uncertain commit, ACK then broadcast. Size/rate/queue limits, compact receipts, bounded data. Cursor/selection/hand in memory; revision heartbeat10s. Client contract harness subscribe-buffer-snapshot, retry original command, no offline edits, own undo as inverse with expected versions. Test complex Excalidraw binding/order and remote update feedback; coordinate the Next.js implementation.
 **DoD:** no lost accepted writes, conflicts atomic, no foreign undo, no unauthorized mutation, restart repair. **Tests:** T11.01–09,T04.03–04,T16.01 smoke.
 
 ## Этап 11. Files and materials

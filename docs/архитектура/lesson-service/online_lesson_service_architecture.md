@@ -3,7 +3,7 @@
 ## 1. Компоненты и развёртывание
 ```mermaid
 flowchart LR
-  UI[Angular + React wrapper Excalidraw] -->|REST / STOMP| O[Online Lesson Service]
+  UI[Next.js + Excalidraw] -->|REST / STOMP| O[Online Lesson Service]
   UI <-->|WebRTC / WSS| L[LiveKit SFU]
   O -->|Room API| L
   L -->|signed webhook| O

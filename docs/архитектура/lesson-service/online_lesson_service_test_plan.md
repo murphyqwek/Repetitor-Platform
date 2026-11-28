@@ -6,7 +6,7 @@
 |---|---|---|
 | T01.01 | Fresh+upgrade Flyway, Mongo indexes, replica set txn abort | 11 SQL tables, 3 collections, no partial Mongo writes |
 | T01.02 | Compose build/up, private bucket isolation, invalid env | real services healthy, no anonymous reads or secrets, LiveKit config verified |
-| T01.03 | Angular React wrapper + Excalidraw PoC, touch, addFiles, scene diff/undo | integration works without feedback loop; gaps explicitly documented |
+| T01.03 | Next.js client component + Excalidraw PoC, touch, addFiles, scene diff/undo | integration works without feedback loop; gaps explicitly documented |
 | T02.01 | Bad JWT/aud/expiry, PARENT, wrong course teacher, unassigned student | 401/403/404, no leakage/token/WS subscription |
 | T02.02 | service token wrong scope/user token/internal public path | deny; actual provider contract |
 | T02.03 | forged actor/userId, cross-lesson page/file/receipt | rejected; no side effects |
