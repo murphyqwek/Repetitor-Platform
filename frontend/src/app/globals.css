@@ -4,7 +4,7 @@
   --ink: #342d32;
   --secondary: #756b72;
   --muted: #93888e;
-  --accent: #a43e65;
+  --accent: var(--swatch-pink);
   --accent-hover: #8b3155;
   --border: #e4dce0;
   --blush: #f3e4e9;
@@ -118,6 +118,7 @@ form, fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 .account-summary .account-login { margin-bottom: 28px; }
 .account-summary .primary-button + .secondary-button { margin-top: 8px; }
 .policy-page { max-width: 720px; margin: 0 auto; padding: 56px 24px; }
+.policy-brand { margin-bottom: 80px; }
 .policy-page > p { font-size: 15px; line-height: 1.9; color: var(--secondary); }
 .text-link { display: inline-block; margin-top: 24px; }
 

@@ -1,7 +1,5 @@
 'use client';
 
-import { ThemePicker } from './ThemePicker';
-
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
@@ -169,7 +167,6 @@ export function AuthScreen({ mode, invitationCode = '' }: { mode: Mode; invitati
       <header className="auth-navigation">
         <Link className="mobile-brand brand" href="/login">репетитор</Link>
         {mode === 'profile' && <button className="text-button" disabled={busy} onClick={logout}>Выйти <LogOut /></button>}
-        <ThemePicker />
       </header>
       <section className={`form-section ${registration ? 'registration-section' : ''}`} id="auth-form" aria-labelledby="auth-title">
         <div className="form-heading">

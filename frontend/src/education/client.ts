@@ -16,7 +16,7 @@ export type Material = { id: string; name: string; folderId: string | null; cont
 export type Folder = { id: string; name: string; parentId: string | null };
 export type LibraryContents = { folders: Folder[]; files: Material[] };
 export type ChatAttachment = { id: string; fileName: string; contentType: string; sizeBytes: number; downloadUrl: string };
-export type ChatMessage = { id: string; text: string | null; author: { id: string; displayName: string; role: string }; createdAt: string; attachments: ChatAttachment[] };
+export type ChatMessage = { id: string; text: string | null; author: { id: string; displayName: string; role: string }; createdAt: string; announcement: boolean; attachments: ChatAttachment[] };
 export type ChatHistory = { messages: ChatMessage[]; nextCursor: string | null; hasMore: boolean };
 export type Conflict = { subjectType: string; startsAt: string; endsAt: string };
 
@@ -104,7 +104,7 @@ export function displayDay(value: string | Date) {
 }
 export function monthName(month: string) {
   return new Intl.DateTimeFormat('ru-RU', { timeZone: 'UTC', month: 'long', year: 'numeric' })
-    .format(new Date(`${month}-01T00:00:00Z`)).replace(/\sг\.$/, '');
+    .format(new Date(`${month}-01T00:00:00Z`)).replace(/\sг\.$/, '').replace(/^./u, first => first.toLocaleUpperCase('ru-RU'));
 }
 export function bytes(size: number) {
   return size < 1000 ? `${size} Б` : size < 1000000 ? `${Math.round(size / 1000)} КБ` : `${(size / 1000000).toFixed(1)} МБ`;

@@ -19,23 +19,42 @@ afterEach(() => {
 
 it('changes the whole document and restores the theme on the next page load', () => {
   render(<ThemePicker />);
-  const select = screen.getByRole('combobox', { name: 'Тема' });
-  expect(select).toHaveValue('pink');
-  expect(screen.getAllByRole('option')).toHaveLength(5);
+  expect(screen.getAllByRole('button')).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: /Текущая тема: Розовая/ }));
+  expect(screen.getByRole('button', { name: 'Розовая', pressed: true })).toBeVisible();
+  expect(screen.getAllByRole('button')).toHaveLength(4);
+  expect(screen.queryByRole('button', { name: 'Красная' })).not.toBeInTheDocument();
 
-  fireEvent.change(select, { target: { value: 'green' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Зелёная' }));
   expect(document.documentElement).toHaveAttribute('data-theme', 'green');
   expect(window.localStorage.getItem(themeStorageKey)).toBe('green');
+  expect(screen.getByRole('button', { name: /Текущая тема: Зелёная/ })).toHaveFocus();
 
   cleanup();
   document.documentElement.dataset.theme = 'pink';
   Function(themeScript)();
   render(<ThemePicker />);
-  expect(screen.getByRole('combobox', { name: 'Тема' })).toHaveValue('green');
+  expect(screen.getByRole('button', { name: /Текущая тема: Зелёная/ })).toBeVisible();
 });
 
-it('keeps the default theme if the saved value is unknown', () => {
-  window.localStorage.setItem(themeStorageKey, 'constructor');
+it('closes the palette with Escape or a click outside', () => {
+  render(<ThemePicker />);
+  fireEvent.click(screen.getByRole('button', { name: /Выбрать тему/ }));
+  const activeSwatch = screen.getByRole('button', { name: 'Розовая', pressed: true });
+  expect(activeSwatch).toHaveFocus();
+  fireEvent.keyDown(activeSwatch, { key: 'Escape' });
+  expect(screen.getByRole('button', { name: /Выбрать тему/ })).toHaveFocus();
+
+  fireEvent.click(screen.getByRole('button', { name: /Выбрать тему/ }));
+  fireEvent.pointerDown(document.body);
+  expect(screen.queryByRole('group', { name: 'Тема оформления' })).not.toBeInTheDocument();
+});
+
+it.each(['red', 'constructor'])('keeps the default theme when the saved value is %s', (value) => {
+  document.documentElement.dataset.theme = 'pink';
+  window.localStorage.setItem(themeStorageKey, value);
   Function(themeScript)();
-  expect(document.documentElement).not.toHaveAttribute('data-theme');
+  render(<ThemePicker />);
+  expect(document.documentElement).toHaveAttribute('data-theme', 'pink');
+  expect(screen.getByRole('button', { name: /Текущая тема: Розовая/ })).toBeVisible();
 });

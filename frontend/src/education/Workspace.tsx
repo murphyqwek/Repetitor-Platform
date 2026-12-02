@@ -12,7 +12,6 @@ import { Schedule } from './Schedule';
 import { Roster } from './Roster';
 import { CourseMaterials, Library } from './Materials';
 import { Chat } from './Chat';
-import { ThemePicker } from '../components/ThemePicker';
 
 type Section = 'courses' | 'calendar' | 'library';
 type CourseTab = 'schedule' | 'roster' | 'materials' | 'chat';
@@ -66,7 +65,6 @@ export function Workspace() {
         {navigation.map(({ id, label, icon: Icon }) => <button key={id} type="button"
           aria-current={section === id ? 'page' : undefined} onClick={() => navigate(id)}><Icon />{label}</button>)}
       </nav>
-      <ThemePicker />
       <div className="edu-sidebar-foot">
         <Link href="/account" aria-label={`Аккаунт: ${name}`} className="edu-profile-link">
           <span className="edu-avatar" aria-hidden="true">{initials}</span>

@@ -5,6 +5,7 @@ import '@fontsource/manrope/500.css';
 import '@fontsource/manrope/600.css';
 import './globals.css';
 import './themes.css';
+import { ThemePicker } from '../components/ThemePicker';
 import { themeScript } from '../themes';
 
 export const metadata: Metadata = {
@@ -16,6 +17,9 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return <html lang="ru" data-theme="pink" suppressHydrationWarning>
     <head><script dangerouslySetInnerHTML={{ __html: themeScript }} /></head>
-    <body>{children}</body>
+    <body>
+      {children}
+      <ThemePicker />
+    </body>
   </html>;
 }
