@@ -7,6 +7,7 @@ export interface Profile {
   roles: ('PARENT' | 'TEACHER' | 'STUDENT' | 'ADMIN')[];
   nameRequested: boolean;
   blocked: boolean;
+  grade?: number | null;
 }
 
 export class ApiError extends Error {

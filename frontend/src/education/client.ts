@@ -26,11 +26,12 @@ export class EducationError extends Error {
   constructor(message: string, readonly status: number, readonly code?: string, readonly conflicts: Conflict[] = []) { super(message); }
 }
 
-export async function request<T>(path: string, method = 'GET', value?: unknown, signal?: AbortSignal): Promise<T> {
-  const url = path.startsWith('/education-api/chat/') || path.startsWith('/api/v1/directory/') ? path : rest + path;
+export async function request<T>(path: string, method = 'GET', value?: unknown, signal?: AbortSignal, idempotencyKey?: string): Promise<T> {
+  const url = /^\/(?:education-api\/chat|assignment-api|api\/v1)\//.test(path) ? path : rest + path;
   async function send() {
     const headers: Record<string, string> = {};
     if (method !== 'GET') headers['X-XSRF-TOKEN'] = await csrfToken();
+    if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
     const multipart = value instanceof FormData;
     if (!multipart && value !== undefined) headers['Content-Type'] = 'application/json';
     return fetch(url, { method, headers, signal, cache: 'no-store', body: multipart ? value : JSON.stringify(value) });
@@ -51,12 +52,18 @@ export async function request<T>(path: string, method = 'GET', value?: unknown, 
       INVALID_MESSAGE: 'Проверьте текст сообщения и вложения.',
       FILE_TOO_LARGE: 'Файл превышает допустимый размер.',
       UNSUPPORTED_MEDIA_TYPE: 'Этот формат файла не поддерживается.',
+      TASK_VERSION_CONFLICT: 'Задача уже обновлена. Откройте актуальную версию.',
+      STRUCTURE_VERSION_CONFLICT: 'Структура экзамена уже обновлена. Откройте актуальную версию.',
+      SCALE_VERSION_CONFLICT: 'Шкала уже обновлена. Откройте актуальную версию.',
+      INVALID_ANSWER_FORMAT: 'Проверьте варианты и формат правильного ответа.',
+      EXAM_POSITION_MISMATCH: 'Позиции экзамена должны подходить к предмету и типу проверки задачи.',
     };
     throw new EducationError(translations[body.code] || (result.status === 404 ? 'Данные больше недоступны.'
       : result.status === 403 ? 'У вас нет доступа к этому действию.' : body.detail || body.error || 'Не удалось выполнить запрос.'),
       result.status, body.code, body.conflicts);
   }
-  return (result.status === 204 || result.headers.get('Content-Length') === '0' ? undefined : await result.json()) as T;
+  const text = result.status === 204 ? '' : await result.text();
+  return (text && result.headers.get('Content-Type')?.includes('json') ? JSON.parse(text) : text || undefined) as T;
 }
 
 export function download(path: string) { return rest + path.replace(/^\/api\/v1/, ''); }
@@ -78,6 +85,22 @@ export function useResource<T>(path: string | null) {
   }, [path, version]);
   const current = state?.path === path ? state : undefined;
   return { data: current?.data, error: current?.error, loading: !!path && !current, reload };
+}
+
+export function useCursorPage<T>(path: string | null) {
+  const [position, setPosition] = useState<{ path: string | null; trail: string[] }>();
+  const trail = position?.path === path ? position.trail : [];
+  const cursor = trail.at(-1);
+  const resource = useResource<Page<T>>(path && cursor ? `${path}${path.includes('?') ? '&' : '?'}cursor=${encodeURIComponent(cursor)}` : path);
+  return {
+    ...resource,
+    previous: trail.length ? () => setPosition({ path, trail: trail.slice(0, -1) }) : undefined,
+    next: resource.data?.nextCursor ? () => {
+      const next = resource.data?.nextCursor;
+      if (next) setPosition({ path, trail: [...trail, next] });
+    } : undefined,
+    reset() { setPosition(undefined); resource.reload(); },
+  };
 }
 
 export function useAction(done?: () => void) {

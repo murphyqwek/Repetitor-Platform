@@ -3,11 +3,11 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { ArrowRight, BookOpen, Check, Eye, EyeOff, Info, LoaderCircle, LogOut, LockKeyhole } from 'lucide-react';
+import { ArrowRight, BookOpen, Eye, EyeOff, Info, LoaderCircle, LogOut, LockKeyhole } from 'lucide-react';
 import { api, ApiError, errorMessage, type Profile } from '../api';
 import { validateCredentials } from '../validation';
 
-type Mode = 'login' | 'parent' | 'teacher' | 'profile' | 'account';
+type Mode = 'login' | 'parent' | 'teacher' | 'profile';
 type Errors = Record<string, string>;
 const policyVersion = process.env.NEXT_PUBLIC_POLICY_VERSION || 'draft';
 const termsUrl = process.env.NEXT_PUBLIC_TERMS_URL || '/terms';
@@ -93,10 +93,10 @@ export function AuthScreen({ mode, invitationCode = '' }: { mode: Mode; invitati
         setProfile(user);
         if (!user.nameRequested) {
           if (mode !== 'profile') router.replace('/profile/complete');
-        } else if (mode !== 'account') router.replace(landingPath(user));
+        } else router.replace(landingPath(user));
       } catch (error) {
         if (!active) return;
-        if (mode === 'profile' || mode === 'account') {
+        if (mode === 'profile') {
           if (error instanceof ApiError && error.status === 401) router.replace('/login');
           else setFailure(errorMessage(error));
         } else if (mode === 'teacher') {
@@ -158,7 +158,7 @@ export function AuthScreen({ mode, invitationCode = '' }: { mode: Mode; invitati
   }
 
   const title = mode === 'parent' ? 'Регистрация' : mode === 'teacher' ? 'Регистрация преподавателя'
-    : mode === 'profile' ? 'Заполнение профиля' : mode === 'account' ? 'Аккаунт' : 'Вход в кабинет';
+    : mode === 'profile' ? 'Заполнение профиля' : 'Вход в кабинет';
 
   return <div className="auth-layout">
     <a className="skip-link" href="#auth-form">Перейти к форме</a>
@@ -170,23 +170,15 @@ export function AuthScreen({ mode, invitationCode = '' }: { mode: Mode; invitati
       </header>
       <section className={`form-section ${registration ? 'registration-section' : ''}`} id="auth-form" aria-labelledby="auth-title">
         <div className="form-heading">
-          <span className="form-mark">{mode === 'account' ? <Check /> : <LockKeyhole />}</span>
+          <span className="form-mark"><LockKeyhole /></span>
           <h1 id="auth-title">{title}</h1>
         </div>
         {failure && <div className="error-notice" role="alert" tabIndex={-1} ref={alertRef}><Info /><span>{failure}</span></div>}
-        {checking && (mode === 'teacher' || mode === 'profile' || mode === 'account')
+        {checking && (mode === 'teacher' || mode === 'profile')
           ? <div className="loading-state" role="status"><LoaderCircle className="spinner" /> {mode === 'teacher' ? 'Проверяем приглашение' : 'Открываем профиль'}</div>
-          : (mode === 'teacher' && !invitationValid) || ((mode === 'profile' || mode === 'account') && !profile)
+          : (mode === 'teacher' && !invitationValid) || (mode === 'profile' && !profile)
             ? <div className="unavailable"><button className="secondary-button" onClick={() => setRetry(retry + 1)}>Проверить ещё раз</button><Link href="/login">Вернуться ко входу</Link></div>
-            : mode === 'account' ? <div className="account-summary">
-              <div className="profile-avatar">{(profile?.firstName || profile?.login || '?')[0].toUpperCase()}</div>
-              <h2>{[profile?.firstName, profile?.surname].filter(Boolean).join(' ') || profile?.login}</h2>
-              <p>{profile?.roles.map(role => ({ PARENT: 'Родитель', TEACHER: 'Преподаватель', STUDENT: 'Ученик', ADMIN: 'Администратор' })[role]).join(', ')}</p>
-              <p className="account-login">Логин: {profile?.login}</p>
-              {profile && landingPath(profile) === '/learn' &&
-                <Link className="primary-button" href="/learn">К курсам <ArrowRight /></Link>}
-              <button className="secondary-button" disabled={busy} onClick={logout}>Выйти из аккаунта</button>
-            </div> : <form ref={formRef} onSubmit={submit} noValidate aria-busy={busy}>
+            : <form ref={formRef} onSubmit={submit} noValidate aria-busy={busy}>
               <fieldset disabled={busy}>
                 {mode === 'profile' ? <>
                   <Field name="surname" label="Фамилия" error={errors.surname}><input id="surname" name="surname" autoComplete="family-name" maxLength={255} required defaultValue={profile?.surname || ''} aria-invalid={!!errors.surname} aria-describedby="surname-hint" /></Field>

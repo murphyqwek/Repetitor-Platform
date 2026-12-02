@@ -1,3 +1,7 @@
-import { AuthScreen } from '../../components/AuthScreen';
+import type { Metadata } from 'next';
+import { Account } from '../../account/Account';
+import '../learn/workspace.css';
 
-export default function AccountPage() { return <AuthScreen mode="account" />; }
+export const metadata: Metadata = { title: 'Аккаунт' };
+
+export default function AccountPage() { return <Account />; }
