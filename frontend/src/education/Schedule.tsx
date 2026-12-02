@@ -2,9 +2,9 @@
 
 import { useState, type FormEvent } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight, Plus, Repeat2 } from 'lucide-react';
-import { Actions, Empty, Feedback, Field, Loading, Modal } from './controls';
-import { type Calendar, type Course, type Lesson, type Page, type Series, type Conflict, EducationError,
-  clock, dayOf, describe, displayDay, monthName, request, useAction, useResource } from './client';
+import { Actions, CursorButtons, Empty, Feedback, Field, Loading, Modal } from './controls';
+import { type Calendar, type Course, type Lesson, type Series, type Conflict, EducationError,
+  clock, dayOf, describe, displayDay, monthName, request, useAction, useCursorPage, useResource } from './client';
 
 const week = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 type Plan = { kind: 'lesson' | 'series'; date?: string; lesson?: Lesson } | { kind: 'cancel'; lesson: Lesson } | { kind: 'stop'; series: Series };
@@ -23,7 +23,7 @@ export function Schedule({ courseId, manage = false }: { courseId?: string; mana
   const [plan, setPlan] = useState<Plan>();
   const coursePath = `/courses/${courseId}`;
   const calendar = useResource<Calendar>(`${courseId ? coursePath : '/me'}/schedule?month=${month}`);
-  const series = useResource<Page<Series>>(manage ? `${coursePath}/lesson-series?limit=100` : null);
+  const series = useCursorPage<Series>(manage ? `${coursePath}/lesson-series` : null);
   const first = new Date(`${month}-01T00:00:00Z`);
   const offset = (first.getUTCDay() + 6) % 7;
   const count = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
@@ -34,7 +34,7 @@ export function Schedule({ courseId, manage = false }: { courseId?: string; mana
     setMonth(next);
     setSelected(next === today.slice(0, 7) ? today : `${next}-01`);
   }
-  function saved() { setPlan(undefined); calendar.reload(); series.reload(); }
+  function saved() { setPlan(undefined); calendar.reload(); series.reset(); }
 
   return <>
     <div className="edu-section-bar"><div className="edu-inline"><h2>{monthName(month)}</h2><span className="edu-muted">МСК</span></div>
@@ -85,6 +85,7 @@ export function Schedule({ courseId, manage = false }: { courseId?: string; mana
               {item.stopFromDate && ` · остановлена с ${displayDay(item.stopFromDate + 'T12:00:00+03:00')}`}</small></div>
           {!item.stopFromDate && <button className="edu-button" onClick={() => setPlan({ kind: 'stop', series: item })}>Остановить</button>}
         </div>)}
+      <CursorButtons previous={series.previous} next={series.next} loading={series.loading} />
     </div>}
     {plan && <ScheduleForm coursePath={coursePath} plan={plan} selected={selected} close={() => setPlan(undefined)} saved={saved} />}
   </>;
