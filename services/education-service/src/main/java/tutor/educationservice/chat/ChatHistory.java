@@ -40,17 +40,18 @@ class ChatHistory {
     }
 
     @Transactional(readOnly = true)
-    public Page messages(UUID course, Integer requestedLimit, String before) {
+    public Page messages(UUID course, ChatMode mode, Integer requestedLimit, String before) {
         courses.get(course);
         int limit = CursorCodec.limit(requestedLimit, 50);
-        String binding = "chat:v1:" + course;
+        boolean announcement = mode == ChatMode.ANNOUNCEMENTS;
+        String binding = "chat:v1:" + course + (announcement ? ":announcements" : "");
         var position = before == null ? null : cursors.decode(before, binding);
         var time = position == null ? null : OffsetDateTime.ofInstant(position.createdAt(), ZoneOffset.UTC);
         var rows = jdbc.query("""
-                select * from chat_message where course_id = ? and state = 'ACTIVE'
+                select * from chat_message where course_id = ? and state = 'ACTIVE' and announcement = ?
                 and (?::timestamptz is null or (created_at, id) < (?, ?))
                 order by created_at desc, id desc limit ?
-                """, (row, index) -> message(row), course, time, time, position == null ? null : position.id(), limit + 1);
+                """, (row, index) -> message(row), course, announcement, time, time, position == null ? null : position.id(), limit + 1);
         boolean more = rows.size() > limit;
         var messages = rows.subList(0, Math.min(limit, rows.size()));
         var last = more ? messages.get(messages.size() - 1) : null;
@@ -62,6 +63,6 @@ class ChatHistory {
         var author = new ChatMessage.Author(row.getObject("author_id", UUID.class), row.getString("author_display_name"),
                 Role.valueOf(row.getString("author_role")));
         return new ChatMessage(row.getObject("id", UUID.class), author, row.getString("body"),
-                row.getObject("created_at", OffsetDateTime.class).toInstant(), List.of());
+                row.getObject("created_at", OffsetDateTime.class).toInstant(), row.getBoolean("announcement"), List.of());
     }
 }
