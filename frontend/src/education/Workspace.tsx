@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowLeft, ArrowRight, BookOpen, CalendarDays, ChevronRight, FolderOpen, LayoutGrid, LogOut,
+import { ArrowLeft, ArrowRight, BookOpen, CalendarDays, ChevronRight, ClipboardList, FolderOpen, LayoutGrid, LogOut,
   MessageSquare, Pencil, Plus, Trash2, UsersRound } from 'lucide-react';
 import { api, ApiError, errorMessage, type Profile } from '../api';
 import { Actions, Empty, Feedback, Field, Loading, Modal } from './controls';
@@ -12,8 +12,9 @@ import { Schedule } from './Schedule';
 import { Roster } from './Roster';
 import { CourseMaterials, Library } from './Materials';
 import { Chat } from './Chat';
+import { Assignments } from '../assignment/Assignments';
 
-type Section = 'courses' | 'calendar' | 'library';
+type Section = 'courses' | 'calendar' | 'library' | 'assignments';
 type CourseTab = 'schedule' | 'roster' | 'materials' | 'chat';
 type Scope = 'OWNED' | 'ENROLLED' | 'ALL';
 
@@ -55,6 +56,7 @@ export function Workspace() {
   const navigation = [
     { id: 'courses', label: 'Курсы', icon: LayoutGrid },
     { id: 'calendar', label: 'Расписание', icon: CalendarDays },
+    { id: 'assignments', label: 'Задачи', icon: ClipboardList },
     ...((teacher || admin) ? [{ id: 'library' as const, label: 'Библиотека', icon: FolderOpen }] : []),
   ] as const;
 
@@ -80,6 +82,7 @@ export function Workspace() {
         back={() => setCourseId(undefined)} openLibrary={() => navigate('library')} />
         : <Courses user={user} open={setCourseId} />)}
       {section === 'calendar' && <><PageHeading title="Расписание" /><Schedule /></>}
+      {section === 'assignments' && <Assignments user={user} />}
       {section === 'library' && <><PageHeading title="Библиотека" /><Library user={user} /></>}
     </main>
   </div>;
@@ -95,15 +98,16 @@ function Courses({ user, open }: { user: Profile; open: (id: string) => void }) 
   if (user.roles.includes('TEACHER')) scopes.push({ id: 'OWNED', title: 'Мои курсы' });
   if (user.roles.includes('STUDENT')) scopes.push({ id: 'ENROLLED', title: 'Мои занятия' });
   const [scope, setScope] = useState(scopes[0].id);
+  const [ownerId, setOwnerId] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [extra, setExtra] = useState<Page<Course>>();
-  const path = `/courses?scope=${scope}`;
+  const path = ownerId ? `/courses?scope=OWNED&teacherId=${encodeURIComponent(ownerId)}` : `/courses?scope=${scope}`;
   const courses = useResource<Page<Course>>(path);
   const more = useAction();
   const isManager = scopes.some(value => value.id !== 'ENROLLED');
   const items = [...(courses.data?.items || []), ...(extra?.items || [])];
   const cursor = (extra || courses.data)?.nextCursor;
-  function select(value: Scope) { setScope(value); setExtra(undefined); }
+  function select(value: Scope) { setScope(value); setOwnerId(''); setExtra(undefined); }
 
   return <>
     <PageHeading title="Курсы">
@@ -112,6 +116,15 @@ function Courses({ user, open }: { user: Profile; open: (id: string) => void }) 
     {scopes.length > 1 && <div className="edu-tabs" aria-label="Тип курсов">
       {scopes.map(view => <button key={view.id} aria-pressed={scope === view.id} onClick={() => select(view.id)}>{view.title}</button>)}
     </div>}
+    {scope === 'ALL' && <form className="edu-form-bar" onSubmit={event => {
+      event.preventDefault();
+      const owner = String(new FormData(event.currentTarget).get('teacherId') || '').trim();
+      setOwnerId(owner);
+      setExtra(undefined);
+    }}>
+      <Field label="ID преподавателя"><input name="teacherId" placeholder="Все преподаватели" /></Field>
+      <button className="edu-button">Показать курсы</button>
+    </form>}
     <Feedback message={courses.error || more.error} />
     {courses.loading && <Loading />}
     {courses.data && items.length === 0 && <Empty icon={<BookOpen />} title="Курсов пока нет" />}
@@ -176,6 +189,8 @@ function CourseRoom({ id, user, back, openLibrary }: { id: string; user: Profile
         <button className="edu-icon edu-danger-text" aria-label="Удалить курс" title="Удалить курс" onClick={() => setDialog('delete')}><Trash2 /></button>
       </div>}
     </PageHeading>
+    {current.meetingUrl && /^https?:\/\//i.test(current.meetingUrl) &&
+      <p><a className="text-link" href={current.meetingUrl} target="_blank" rel="noreferrer">Ссылка на занятие</a></p>}
     <div className="edu-tabs" aria-label="Разделы курса">
       {tabs.map(({ id, title, icon: Icon }) => <button key={id} aria-pressed={tab === id} onClick={() => setTab(id)}><Icon />{title}</button>)}
     </div>

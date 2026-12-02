@@ -25,6 +25,7 @@ services:
     restart: unless-stopped
     environment:
       EDUCATION_API_URL: http://education:8080
+      ASSIGNMENT_API_URL: http://assignment:8080
     depends_on:
       identity:
         condition: service_healthy

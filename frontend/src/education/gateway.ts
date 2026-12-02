@@ -24,3 +24,31 @@ export function sessionToken(request: NextRequest): string | Response {
 }
 
 export const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function proxyPublicApi(request: NextRequest, origin: URL, path: string, serviceUnavailable: string) {
+  const token = sessionToken(request);
+  if (typeof token !== 'string') return token;
+  const url = new URL('/api/v1/' + path, origin);
+  url.search = request.nextUrl.search;
+  const headers = new Headers({ Authorization: `Bearer ${token}` });
+  const type = request.headers.get('Content-Type');
+  if (type) headers.set('Content-Type', type);
+  const options: RequestInit & { duplex?: 'half' } = {
+    method: request.method, headers, cache: 'no-store', redirect: 'manual', signal: request.signal,
+  };
+  if (request.body) {
+    options.body = request.body;
+    options.duplex = 'half';
+  }
+  try {
+    const upstream = await fetch(url, options);
+    const responseHeaders = new Headers({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' });
+    for (const name of ['Content-Type', 'Content-Disposition']) {
+      const value = upstream.headers.get(name);
+      if (value) responseHeaders.set(name, value);
+    }
+    return new Response(upstream.body, { status: upstream.status, headers: responseHeaders });
+  } catch {
+    return problem(502, serviceUnavailable);
+  }
+}
