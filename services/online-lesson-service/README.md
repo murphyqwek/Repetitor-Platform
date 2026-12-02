@@ -4,14 +4,14 @@
 
 ## Локальный запуск
 
-Из корня репозитория в PowerShell 7:
+Подготовьте `.env` и ключи по [инструкции локального запуска](../../README.md) и заполните блок `lesson` из корневого `.env.example`. Из корня репозитория:
 
 ```powershell
-./start-local.ps1 -OnlineLesson
+docker compose --profile lesson up -d --build --wait --wait-timeout 240
 Invoke-RestMethod http://localhost:8083/actuator/health/readiness
 ```
 
-Скрипт заполняет отсутствующие секреты профиля `lesson` в локальном `.env`. Профиль добавляет отдельную базу PostgreSQL, MongoDB 8.0.38 с одноузловым replica set и LiveKit 1.13.11. Используются Kafka и объектное хранилище платформы с отдельным приватным бакетом `online-lesson-private`. Порты публикуются на loopback. Для запуска Java из IDE нужны `LESSON_DB_URL`, `LESSON_DB_USER`, `LESSON_DB_PASSWORD` и `LESSON_MONGO_URI`. Для MongoDB с хоста укажите `127.0.0.1:27018`, `directConnection=true` и `replicaSet=lesson-rs`, поскольку внутри Compose узел объявляет себя как `lesson-mongo:27017`.
+Профиль добавляет отдельную базу PostgreSQL, MongoDB 8.0.38 с одноузловым replica set и LiveKit 1.13.11. Используются Kafka и объектное хранилище платформы с отдельным приватным бакетом `online-lesson-private`. Порты публикуются на loopback. Для запуска Java из IDE нужны `LESSON_DB_URL`, `LESSON_DB_USER`, `LESSON_DB_PASSWORD` и `LESSON_MONGO_URI`. Для MongoDB с хоста укажите `127.0.0.1:27018`, `directConnection=true` и `replicaSet=lesson-rs`, поскольку внутри Compose узел объявляет себя как `lesson-mongo:27017`.
 
 ## Проверки
 

@@ -1,5 +1,8 @@
 
-name: tutor-platform-local
+name: repetitor-platform
+
+x-platform-volume: &platform-volume
+  external: ${REPETITOR_EXTERNAL_VOLUMES:-false}
 
 services:
   nginx:
@@ -455,10 +458,26 @@ services:
 
 volumes:
   postgres_data:
+    <<: *platform-volume
+    name: ${REPETITOR_VOLUME_PREFIX:-${COMPOSE_PROJECT_NAME}}_postgres_data
   redis_data:
+    <<: *platform-volume
+    name: ${REPETITOR_VOLUME_PREFIX:-${COMPOSE_PROJECT_NAME}}_redis_data
   kafka_data:
+    <<: *platform-volume
+    name: ${REPETITOR_VOLUME_PREFIX:-${COMPOSE_PROJECT_NAME}}_kafka_data
   education_postgres_data:
+    <<: *platform-volume
+    name: ${REPETITOR_VOLUME_PREFIX:-${COMPOSE_PROJECT_NAME}}_education_postgres_data
   education_minio_data:
+    <<: *platform-volume
+    name: ${REPETITOR_VOLUME_PREFIX:-${COMPOSE_PROJECT_NAME}}_education_minio_data
   assignment_postgres_data:
+    <<: *platform-volume
+    name: ${REPETITOR_VOLUME_PREFIX:-${COMPOSE_PROJECT_NAME}}_assignment_postgres_data
   lesson_postgres_data:
+    <<: *platform-volume
+    name: ${REPETITOR_VOLUME_PREFIX:-${COMPOSE_PROJECT_NAME}}_lesson_postgres_data
   lesson_mongo_data:
+    <<: *platform-volume
+    name: ${REPETITOR_VOLUME_PREFIX:-${COMPOSE_PROJECT_NAME}}_lesson_mongo_data

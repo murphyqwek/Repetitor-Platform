@@ -253,7 +253,7 @@ production-хранилище и миграция существующего Min
 
 ## Переменные и профили
 
-В корне есть `.env.example`; старый `.env.exmaple` сохранён. Перенесите недостающие значения
+В корне есть шаблон `.env.example`. Перенесите недостающие значения
 в игнорируемый `.env`, сохранив существующие настройки Identity. Не коммитьте `.env`.
 При работе Codex недостающие Education credentials генерируются локально без вывода значений.
 
@@ -324,7 +324,7 @@ Hibernate использует `validate`, Flyway — единственный �
 ## Сборка и полный запуск
 
 Команды Compose ниже выполняются из корня репозитория. Нужны Docker Desktop / Linux Engine
-и Compose v2. Для хостовой сборки нужен JDK 17, глобальный Gradle не требуется.
+и Compose v2. Подготовьте `.env` и ключи по [инструкции локального запуска](../../README.md). Для хостовой сборки нужен JDK 17, глобальный Gradle не требуется.
 
 ```powershell
 java -version
@@ -332,7 +332,7 @@ docker version
 docker compose version
 docker pull pgsty/silo:RELEASE.2026-11-12T00-00-00Z@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329
 docker pull pgsty/mc:RELEASE.2026-11-12T00-00-00Z@sha256:b532278b7a3747dbab6fe45eebb40a653efa704e6758e24e9d9ec54fc96c1800
-pwsh -File ./start-local.ps1
+docker compose up -d --build --wait --wait-timeout 240
 docker compose config --quiet
 docker compose ps -a
 curl.exe --fail http://localhost:8081/actuator/health/liveness
