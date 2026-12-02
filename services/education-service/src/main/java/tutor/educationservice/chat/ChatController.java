@@ -40,13 +40,15 @@ public class ChatController {
 
     @GetMapping("/messages")
     public ResponseEntity<ChatHistory.Page> messages(@PathVariable UUID courseId,
+            @RequestParam(defaultValue = "NORMAL") ChatMode mode,
             @RequestParam(required = false) Integer limit, @RequestParam(required = false) String before) {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(history.messages(courseId, limit, before));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(history.messages(courseId, mode, limit, before));
     }
 
     @PostMapping(path = "/attachments", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<ChatAttachments.Ready> upload(@PathVariable UUID courseId, @RequestParam MultipartFile file) {
-        return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore()).body(attachments.upload(courseId, file));
+    public ResponseEntity<ChatAttachments.Ready> upload(@PathVariable UUID courseId, @RequestParam(defaultValue = "NORMAL") ChatMode mode,
+            @RequestParam MultipartFile file) {
+        return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore()).body(attachments.upload(courseId, mode, file));
     }
 
     @GetMapping("/messages/{messageId}/attachments/{attachmentId}/content")

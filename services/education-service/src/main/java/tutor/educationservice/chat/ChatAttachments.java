@@ -16,6 +16,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 import tutor.educationservice.cleanup.*;
 import tutor.educationservice.common.error.ApiException;
+import tutor.educationservice.course.Course.ChatMode;
 import tutor.educationservice.course.CourseService;
 import tutor.educationservice.integration.storage.*;
 import tutor.educationservice.security.CurrentUser;
@@ -42,12 +43,12 @@ class ChatAttachments implements CleanupHandler {
         this.transaction = new TransactionTemplate(manager);
     }
 
-    Ready upload(UUID course, MultipartFile file) {
+    Ready upload(UUID course, ChatMode mode, MultipartFile file) {
         var format = ChatFileFormat.check(file);
         UUID id = UUID.randomUUID();
         String key = ObjectKeys.chat(course);
         transaction.executeWithoutResult(status -> {
-            access.writer(course);
+            access.writer(course, mode);
             jdbc.update("""
                     insert into chat_attachment(id, course_id, uploader_id, object_key, original_name, mime_type, size_bytes, upload_state, expires_at)
                     values (?, ?, ?, ?, ?, ?, ?, 'UPLOADING', clock_timestamp() + interval '24 hours')
@@ -55,7 +56,7 @@ class ChatAttachments implements CleanupHandler {
             jobs.enqueue(type(), id, Duration.ofHours(24));
         });
         return uploads.store(key, file, format.contentType(), () -> {
-            access.writer(course);
+            access.writer(course, mode);
             var ready = jdbc.query("""
                     update chat_attachment set upload_state = 'READY'
                     where id = ? and upload_state = 'UPLOADING' and expires_at > clock_timestamp()
@@ -94,7 +95,7 @@ class ChatAttachments implements CleanupHandler {
                     file.id(), file.name(), file.type(), file.size(), file.type().startsWith("image/") ? "IMAGE" : "FILE", url));
         }
         return messages.stream().map(message -> new ChatMessage(message.id(), message.author(), message.text(), message.createdAt(),
-                byMessage.getOrDefault(message.id(), List.of()))).toList();
+                message.announcement(), byMessage.getOrDefault(message.id(), List.of()))).toList();
     }
 
     @Override
