@@ -19,12 +19,12 @@ class ChatAccess {
         this.jdbc = jdbc;
     }
 
-    Role writer(UUID courseId) {
+    Role writer(UUID courseId, ChatMode mode) {
         var user = CurrentUser.get();
         var course = courses.visibleForUpdate(courseId);
         if (user.roles().contains(Role.ADMIN)) return Role.ADMIN;
         if (user.roles().contains(Role.TEACHER) && user.id().equals(course.teacherId())) return Role.TEACHER;
-        if (course.chatMode() == ChatMode.NORMAL && user.roles().contains(Role.STUDENT)
+        if (mode == ChatMode.NORMAL && user.roles().contains(Role.STUDENT)
                 && Boolean.TRUE.equals(jdbc.queryForObject("""
                         select exists(select 1 from course_student where course_id = ? and student_id = ? and can_send_messages)
                         """, Boolean.class, courseId, user.id()))) return Role.STUDENT;

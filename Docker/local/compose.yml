@@ -1,5 +1,8 @@
 
-name: tutor-platform-local
+name: repetitor-platform
+
+x-platform-volume: &platform-volume
+  external: ${REPETITOR_EXTERNAL_VOLUMES:-false}
 
 services:
   nginx:
@@ -22,6 +25,7 @@ services:
     restart: unless-stopped
     environment:
       EDUCATION_API_URL: http://education:8080
+      ASSIGNMENT_API_URL: http://assignment:8080
     depends_on:
       identity:
         condition: service_healthy
@@ -319,10 +323,162 @@ services:
     volumes:
       - kafka_data:/var/lib/kafka/data
 
+  online-lesson:
+    profiles: [lesson]
+    build:
+      context: ../..
+      target: java-app
+      args:
+        SERVICE: online-lesson-service
+    restart: unless-stopped
+    environment:
+      LESSON_PORT: 8080
+      LESSON_DB_URL: jdbc:postgresql://lesson-postgres:5432/online_lesson
+      LESSON_DB_USER: ${LESSON_DB_USER:-online_lesson}
+      LESSON_DB_PASSWORD: ${LESSON_DB_PASSWORD:-}
+      LESSON_MONGO_URI: mongodb://online_lesson:${LESSON_MONGO_PASSWORD:-}@lesson-mongo:27017/online_lesson?replicaSet=lesson-rs&serverSelectionTimeoutMS=3000
+    ports:
+      - "127.0.0.1:${LESSON_PORT:-8083}:8080"
+    depends_on:
+      lesson-postgres:
+        condition: service_healthy
+      lesson-mongo-init:
+        condition: service_completed_successfully
+      lesson-minio-init:
+        condition: service_completed_successfully
+      kafka:
+        condition: service_started
+      livekit:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--max-time", "5", "http://localhost:8080/actuator/health/readiness"]
+      interval: 5s
+      timeout: 6s
+      retries: 20
+
+  lesson-postgres:
+    profiles: [lesson]
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: online_lesson
+      POSTGRES_USER: ${LESSON_DB_USER:-online_lesson}
+      POSTGRES_PASSWORD: ${LESSON_DB_PASSWORD:-}
+    ports:
+      - "127.0.0.1:${LESSON_DB_HOST_PORT:-5435}:5432"
+    volumes:
+      - lesson_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d online_lesson"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  lesson-mongo:
+    profiles: [lesson]
+    image: mongo:8.0.38@sha256:479e85ced54ffb8a40dade1dcde2da2a9ae858515b9415e9cc54bfb8f0575d01
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: lesson_admin
+      MONGO_INITDB_ROOT_PASSWORD: ${LESSON_MONGO_ROOT_PASSWORD:-}
+      LESSON_MONGO_REPLICA_KEY: ${LESSON_MONGO_REPLICA_KEY:-}
+    entrypoint:
+      - bash
+      - -ec
+      - |
+        test -n "$$MONGO_INITDB_ROOT_PASSWORD"
+        test -n "$$LESSON_MONGO_REPLICA_KEY"
+        umask 077
+        printf '%s\n' "$$LESSON_MONGO_REPLICA_KEY" > /tmp/lesson-mongo-key
+        chown mongodb:mongodb /tmp/lesson-mongo-key
+        exec docker-entrypoint.sh mongod --bind_ip_all --replSet lesson-rs --keyFile /tmp/lesson-mongo-key
+    ports:
+      - "127.0.0.1:${LESSON_MONGO_HOST_PORT:-27018}:27017"
+    volumes:
+      - lesson_mongo_data:/data/db
+
+  lesson-mongo-init:
+    profiles: [lesson]
+    image: mongo:8.0.38@sha256:479e85ced54ffb8a40dade1dcde2da2a9ae858515b9415e9cc54bfb8f0575d01
+    environment:
+      LESSON_MONGO_ROOT_PASSWORD: ${LESSON_MONGO_ROOT_PASSWORD:-}
+      LESSON_MONGO_PASSWORD: ${LESSON_MONGO_PASSWORD:-}
+    volumes:
+      - ./lesson/mongo-init.js:/mongo-init.js:ro
+    depends_on:
+      lesson-mongo:
+        condition: service_started
+    entrypoint: ["mongosh", "--nodb", "--quiet", "/mongo-init.js"]
+    restart: "no"
+
+  lesson-minio-init:
+    profiles: [lesson]
+    image: pgsty/mc:RELEASE.2026-11-12T00-00-00Z@sha256:b532278b7a3747dbab6fe45eebb40a653efa704e6758e24e9d9ec54fc96c1800
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
+      EDUCATION_S3_BUCKET: ${EDUCATION_S3_BUCKET:-education-private}
+      EDUCATION_S3_ACCESS_KEY: ${EDUCATION_S3_ACCESS_KEY:?set EDUCATION_S3_ACCESS_KEY in .env}
+      ASSIGNMENT_S3_BUCKET: ${ASSIGNMENT_S3_BUCKET:-assignment-private}
+      ASSIGNMENT_S3_ACCESS_KEY: ${ASSIGNMENT_S3_ACCESS_KEY:?set ASSIGNMENT_S3_ACCESS_KEY in .env}
+      LESSON_S3_ACCESS_KEY: ${LESSON_S3_ACCESS_KEY:-online-lesson-local}
+      LESSON_S3_SECRET_KEY: ${LESSON_S3_SECRET_KEY:-}
+    volumes:
+      - ./minio/bootstrap.sh:/bootstrap.sh:ro
+    entrypoint: ["/bin/sh", "/bootstrap.sh", "lesson"]
+    restart: "no"
+
+  livekit:
+    profiles: [lesson]
+    image: livekit/livekit-server:v1.13.11@sha256:25cd902de7cacbd5f1f779f6a6ac1eae20ba8f56b0935934ce6b0ab80d1e3d20
+    restart: unless-stopped
+    environment:
+      LIVEKIT_CONFIG: |
+        port: 7880
+        rtc:
+          tcp_port: 7881
+          udp_port: 7882
+          node_ip: 127.0.0.1
+        room:
+          auto_create: false
+          enable_remote_unmute: false
+          max_participants: 10
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:-}: ${LIVEKIT_API_SECRET:-}"
+    ports:
+      - "127.0.0.1:${LIVEKIT_HTTP_PORT:-7880}:7880"
+      - "127.0.0.1:7881:7881/tcp"
+      - "127.0.0.1:7882:7882/udp"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:7880/"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
 volumes:
   postgres_data:
+    <<: *platform-volume
+    name: ${REPETITOR_VOLUME_PREFIX:-${COMPOSE_PROJECT_NAME}}_postgres_data
   redis_data:
+    <<: *platform-volume
+    name: ${REPETITOR_VOLUME_PREFIX:-${COMPOSE_PROJECT_NAME}}_redis_data
   kafka_data:
+    <<: *platform-volume
+    name: ${REPETITOR_VOLUME_PREFIX:-${COMPOSE_PROJECT_NAME}}_kafka_data
   education_postgres_data:
+    <<: *platform-volume
+    name: ${REPETITOR_VOLUME_PREFIX:-${COMPOSE_PROJECT_NAME}}_education_postgres_data
   education_minio_data:
+    <<: *platform-volume
+    name: ${REPETITOR_VOLUME_PREFIX:-${COMPOSE_PROJECT_NAME}}_education_minio_data
   assignment_postgres_data:
+    <<: *platform-volume
+    name: ${REPETITOR_VOLUME_PREFIX:-${COMPOSE_PROJECT_NAME}}_assignment_postgres_data
+  lesson_postgres_data:
+    <<: *platform-volume
+    name: ${REPETITOR_VOLUME_PREFIX:-${COMPOSE_PROJECT_NAME}}_lesson_postgres_data
+  lesson_mongo_data:
+    <<: *platform-volume
+    name: ${REPETITOR_VOLUME_PREFIX:-${COMPOSE_PROJECT_NAME}}_lesson_mongo_data

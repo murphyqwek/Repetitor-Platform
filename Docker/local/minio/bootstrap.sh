@@ -30,6 +30,17 @@ case "$service" in
       exit 1
     fi
     ;;
+  lesson)
+    bucket=online-lesson-private
+    access_key="$LESSON_S3_ACCESS_KEY"
+    secret_key="$LESSON_S3_SECRET_KEY"
+    object_resources="\"arn:aws:s3:::$bucket/files/*\""
+    if [ "$bucket" = "$EDUCATION_S3_BUCKET" ] || [ "$bucket" = "$ASSIGNMENT_S3_BUCKET" ] \
+      || [ "$access_key" = "$EDUCATION_S3_ACCESS_KEY" ] || [ "$access_key" = "$ASSIGNMENT_S3_ACCESS_KEY" ]; then
+      echo 'Online Lesson must use its own bucket and S3 user' >&2
+      exit 1
+    fi
+    ;;
   *) echo 'Unknown storage service' >&2; exit 1 ;;
 esac
 case "$bucket" in

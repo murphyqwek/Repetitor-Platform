@@ -149,15 +149,20 @@ class CourseHttpTest {
         assertThat(get(STUDENT, path + "/chat/messages/" + UUID.randomUUID() + "/attachments/" + id + "/content").statusCode()).isEqualTo(404);
         assertThat(uploadChatFile(path, STUDENT, "fake.png", "image/png", "not a png").statusCode()).isEqualTo(415);
         assertThat(request("PATCH", path + "/chat/settings", TEACHER, Map.of("mode", "ANNOUNCEMENTS")).statusCode()).isEqualTo(200);
-        assertThat(uploadChatFile(path, STUDENT, "note.txt", "text/plain", "hello").statusCode()).isEqualTo(403);
-        assertThat(uploadChatFile(path, ADMIN, "note.txt", "text/plain", "hello").statusCode()).isEqualTo(201);
+        assertThat(uploadChatFile(path, STUDENT, "note.txt", "text/plain", "hello", "ANNOUNCEMENTS").statusCode()).isEqualTo(403);
+        assertThat(uploadChatFile(path, STUDENT, "note.txt", "text/plain", "hello").statusCode()).isEqualTo(201);
+        assertThat(uploadChatFile(path, ADMIN, "note.txt", "text/plain", "hello", "ANNOUNCEMENTS").statusCode()).isEqualTo(201);
     }
 
     private HttpResponse<String> uploadChatFile(String path, UUID actor, String filename, String type, String content) throws Exception {
+        return uploadChatFile(path, actor, filename, type, content, "NORMAL");
+    }
+
+    private HttpResponse<String> uploadChatFile(String path, UUID actor, String filename, String type, String content, String mode) throws Exception {
         String token = TestJwt.token(PEOPLE.get(actor).roles(), claims -> claims.subject(actor.toString()), false);
         String body = "--test-boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + filename + "\"\r\n"
                 + "Content-Type: " + type + "\r\n\r\n" + content + "\r\n--test-boundary--\r\n";
-        return HTTP.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + path + "/chat/attachments")).timeout(Duration.ofSeconds(10))
+        return HTTP.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + path + "/chat/attachments?mode=" + mode)).timeout(Duration.ofSeconds(10))
                 .header("Authorization", "Bearer " + token).header("Content-Type", "multipart/form-data; boundary=test-boundary")
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
     }
@@ -184,6 +189,7 @@ class CourseHttpTest {
             var created = member.event();
             assertThat(created.path("type").asString()).isEqualTo("MESSAGE_CREATED");
             assertThat(created.path("message").path("id").asString()).isEqualTo(id);
+            assertThat(created.path("message").path("announcement").asBoolean()).isFalse();
             author.send(course, command);
             assertThat(author.event()).isEqualTo(ack);
             author.send(course, command.replace("Hello", "Changed"));
@@ -192,6 +198,39 @@ class CourseHttpTest {
             assertThat(request("DELETE", path + "/students/" + STUDENT, TEACHER, null).statusCode()).isEqualTo(204);
             assertThat(member.closeStatus()).isEqualTo(1008);
         }
+    }
+
+    @Test
+    void announcementsAndGeneralChatCanBeUsedIndependently() throws Exception {
+        String course = json(create(TEACHER, Map.of("title", "Independent feeds"))).path("id").asString();
+        String path = "/api/v1/courses/" + course;
+        assertThat(request("POST", path + "/students", TEACHER, Map.of("studentId", STUDENT)).statusCode()).isEqualTo(201);
+        try (var teacher = stomp(TEACHER); var student = stomp(STUDENT)) {
+            teacher.subscribe("response", "/user/queue/chat.responses");
+            student.subscribe("response", "/user/queue/chat.responses");
+            student.subscribe("course", "/topic/courses/" + course + "/chat");
+            student.send(course, "{}");
+            assertThat(student.event().path("code").asString()).isEqualTo("INVALID_MESSAGE");
+
+            var announcement = Map.of("clientMessageId", UUID.randomUUID(), "text", "Lesson rescheduled", "mode", "ANNOUNCEMENTS");
+            teacher.send(course, mapper.writeValueAsString(announcement));
+            assertThat(teacher.event().path("type").asString()).isEqualTo("MESSAGE_ACCEPTED");
+            assertThat(student.event().path("message").path("announcement").asBoolean()).isTrue();
+            student.send(course, mapper.writeValueAsString(announcement));
+            assertThat(student.event().path("code").asString()).isEqualTo("CHAT_SEND_FORBIDDEN");
+        }
+        try (var student = stomp(STUDENT)) {
+            student.subscribe("response", "/user/queue/chat.responses");
+            student.send(course, mapper.writeValueAsString(Map.of("clientMessageId", UUID.randomUUID(), "text", "Still in general chat", "mode", "NORMAL")));
+            assertThat(student.event().path("type").asString()).isEqualTo("MESSAGE_ACCEPTED");
+        }
+
+        var announcements = json(get(STUDENT, path + "/chat/messages?mode=ANNOUNCEMENTS")).path("messages");
+        assertThat(announcements.size()).isEqualTo(1);
+        assertThat(announcements.get(0).path("text").asString()).isEqualTo("Lesson rescheduled");
+        var general = json(get(TEACHER, path + "/chat/messages")).path("messages");
+        assertThat(general.size()).isEqualTo(1);
+        assertThat(general.get(0).path("text").asString()).isEqualTo("Still in general chat");
     }
 
     private TestStompClient stomp(UUID user) throws Exception {

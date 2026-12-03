@@ -2,7 +2,6 @@ export const themes = {
   pink: 'Розовая',
   blue: 'Голубая',
   orange: 'Рыжая',
-  red: 'Красная',
   green: 'Зелёная',
 } as const;
 

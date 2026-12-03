@@ -7,7 +7,7 @@ import { Actions, Empty, Feedback, Loading, Modal } from './controls';
 import { type Course, type ChatHistory, type ChatMessage, bytes, clock, describe, download, request, useAction } from './client';
 
 type Upload = { attachmentId: string; fileName: string; contentType: string; sizeBytes: number };
-type Command = { clientMessageId: string; text: string | null; attachmentIds: string[] };
+type Command = { clientMessageId: string; text: string | null; attachmentIds: string[]; mode: Course['chatMode'] };
 type ChatEvent = { type: 'MESSAGE_CREATED'; message: ChatMessage } | { type: 'MESSAGE_DELETED'; messageId: string };
 const fileTypes = '.jpg,.jpeg,.png,.webp,.pdf,.docx,.xlsx,.txt';
 
@@ -19,7 +19,9 @@ function update(messages: ChatMessage[], event: ChatEvent) {
 export function Chat({ course, user, manage }: { course: Course; user: Profile; manage: boolean }) {
   const path = `/courses/${course.id}/chat`;
   const stream = `/education-api/chat/${course.id}`;
-  const [mode, setMode] = useState(course.chatMode);
+  const [mode, setMode] = useState<Course['chatMode']>('NORMAL');
+  const announcements = mode === 'ANNOUNCEMENTS';
+  const historyPath = `${path}/messages?mode=${mode}`;
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -30,6 +32,7 @@ export function Chat({ course, user, manage }: { course: Course; user: Profile; 
   const [remove, setRemove] = useState<ChatMessage>();
   const [sync, setSync] = useState(0);
   const pending = useRef<Command | null>(null);
+  const historyVersion = useRef(0);
   const tombstones = useRef(new Set<string>());
   const viewport = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -37,45 +40,44 @@ export function Chat({ course, user, manage }: { course: Course; user: Profile; 
   const upload = useAction();
   const older = useAction();
   const moderation = useAction();
-  const settings = useAction();
-  const canWrite = manage || mode === 'NORMAL';
+  const canWrite = manage || !announcements;
 
   useEffect(() => {
     let current = true;
-    let sequence = 0;
     let buffer: ChatEvent[] | undefined;
     const abort = new AbortController();
     const source = new EventSource(stream);
 
     async function latest() {
-      const version = ++sequence;
+      const version = ++historyVersion.current;
       buffer = [];
       try {
-        const page = await request<ChatHistory>(`${path}/messages`, 'GET', undefined, abort.signal);
-        if (!current || version !== sequence) return;
+        const page = await request<ChatHistory>(historyPath, 'GET', undefined, abort.signal);
+        if (!current || version !== historyVersion.current) return;
         setMessages((buffer || []).reduce(update, page.messages).filter(message => !tombstones.current.has(message.id)));
         setCursor(page.nextCursor);
         setHistoryError('');
         buffer = undefined;
         requestAnimationFrame(() => viewport.current?.scrollTo(0, viewport.current.scrollHeight));
       } catch (failure) {
-        if (current && version === sequence) setHistoryError(describe(failure));
-        buffer = undefined;
+        if (current && version === historyVersion.current) {
+          setHistoryError(describe(failure));
+          buffer = undefined;
+        }
       } finally {
-        if (current && version === sequence) setLoading(false);
+        if (current && version === historyVersion.current) setLoading(false);
       }
     }
     source.onopen = () => {
       setConnected(true);
       void latest();
-      void request<{ mode: Course['chatMode'] }>(`${path}/settings`, 'GET', undefined, abort.signal)
-        .then(value => { if (current) setMode(value.mode); }).catch(() => {});
     };
     source.onerror = () => setConnected(false);
     source.onmessage = message => {
       const event = JSON.parse(message.data) as ChatEvent;
       if (event.type === 'MESSAGE_DELETED') tombstones.current.add(event.messageId);
-      if (event.type === 'MESSAGE_CREATED' && tombstones.current.has(event.message.id)) return;
+      if (event.type === 'MESSAGE_CREATED'
+          && (event.message.announcement !== announcements || tombstones.current.has(event.message.id))) return;
       if (buffer) buffer.push(event);
       else {
         const node = viewport.current;
@@ -85,13 +87,21 @@ export function Chat({ course, user, manage }: { course: Course; user: Profile; 
       }
     };
     void latest();
-    return () => { current = false; abort.abort(); source.close(); };
-  }, [path, stream, sync]);
+    return () => { current = false; historyVersion.current++; abort.abort(); source.close(); };
+  }, [announcements, historyPath, stream, sync]);
 
   function loadOlder() {
     if (!cursor) return;
+    const version = historyVersion.current;
     void older.run(async () => {
-      const page = await request<ChatHistory>(`${path}/messages?before=${encodeURIComponent(cursor)}`);
+      let page: ChatHistory;
+      try {
+        page = await request<ChatHistory>(`${historyPath}&before=${encodeURIComponent(cursor)}`);
+      } catch (failure) {
+        if (version === historyVersion.current) throw failure;
+        return;
+      }
+      if (version !== historyVersion.current) return;
       const view = viewport.current;
       const previousHeight = view?.scrollHeight || 0;
       setMessages(current => [...current, ...page.messages.filter(message => !tombstones.current.has(message.id) && !current.some(item => item.id === message.id))]);
@@ -112,7 +122,7 @@ export function Chat({ course, user, manage }: { course: Course; user: Profile; 
       for (const file of Array.from(selected)) {
         const form = new FormData();
         form.set('file', file);
-        const result = await request<Upload>(`${path}/attachments`, 'POST', form);
+        const result = await request<Upload>(`${path}/attachments?mode=${mode}`, 'POST', form);
         setFiles(current => [...current, result]);
       }
     }).finally(() => { if (picker.current) picker.current.value = ''; });
@@ -121,8 +131,8 @@ export function Chat({ course, user, manage }: { course: Course; user: Profile; 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (send.busy || upload.busy || !canWrite || (!text.trim() && !files.length)) return;
-    const command = pending.current || {
-      clientMessageId: crypto.randomUUID(), text: text.trim() || null, attachmentIds: files.map(file => file.attachmentId),
+    const command = pending.current ?? {
+      clientMessageId: crypto.randomUUID(), text: text.trim() || null, attachmentIds: files.map(file => file.attachmentId), mode,
     };
     pending.current = command;
     void send.run(async () => {
@@ -134,22 +144,25 @@ export function Chat({ course, user, manage }: { course: Course; user: Profile; 
     });
   }
 
-  const sorted = [...messages].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id.localeCompare(b.id));
+  const sorted = messages.filter(message => message.announcement === announcements)
+    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id.localeCompare(b.id));
   return <div className="edu-chat">
-    <div className="edu-section-bar"><div><h2>Чат курса</h2>
-      <span className="edu-chat-status"><i data-connected={connected} />{connected ? 'На связи' : 'Подключение…'}</span></div>
-      {manage && <label className="edu-chat-mode"><span>Режим чата</span><select value={mode} disabled={settings.busy} onChange={event => {
-        const value = event.currentTarget.value as Course['chatMode'];
-        void settings.run(async () => { await request(`${path}/settings`, 'PATCH', { mode: value }); setMode(value); });
-      }}><option value="NORMAL">Общий чат</option><option value="ANNOUNCEMENTS">Только объявления</option></select></label>}
+    <div className="edu-section-bar"><h2>{announcements ? 'Объявления курса' : 'Чат курса'}</h2>
+      <label className="edu-chat-mode"><span>Режим чата</span><select value={mode} disabled={send.busy || upload.busy} onChange={event => {
+        historyVersion.current++;
+        pending.current = null;
+        setCursor(null);
+        setHistoryError('');
+        setLoading(true);
+        setConnected(false);
+        setMode(event.currentTarget.value as Course['chatMode']);
+      }}><option value="NORMAL">Общий чат</option><option value="ANNOUNCEMENTS">Только объявления</option></select></label>
     </div>
-    <Feedback message={historyError || older.error || settings.error || moderation.error} />
-    <div className="edu-chat-messages" ref={viewport} aria-label="Сообщения курса">
-      {cursor && <button className="edu-button edu-more" disabled={older.busy} onClick={loadOlder}>Более ранние сообщения</button>}
+    <Feedback message={historyError || older.error || moderation.error} />
+    <div className="edu-chat-messages" ref={viewport} aria-label={announcements ? 'Объявления курса' : 'Сообщения курса'}>
+      {cursor && <button className="edu-button edu-more" disabled={older.busy} onClick={loadOlder}>Более ранние записи</button>}
       {loading && <Loading />}
-      {!loading && !historyError && !messages.length && <Empty icon={<MessageSquare />} title="Сообщений пока нет">
-        {canWrite && <p>Напишите первое сообщение в чат курса.</p>}
-      </Empty>}
+      {!loading && !historyError && !sorted.length && <Empty icon={<MessageSquare />} title={announcements ? 'Объявлений пока нет' : 'Сообщений пока нет'} />}
       {sorted.map(message => <div key={message.id} className="edu-message" data-own={message.author.id === user.id || undefined}>
         <div className="edu-message-meta"><strong>{message.author.id === user.id ? 'Вы' : message.author.displayName}</strong><small>{clock(message.createdAt)}</small>
           {manage && (user.roles.includes('ADMIN') || message.author.role === 'STUDENT' || message.author.id === user.id) &&
@@ -170,12 +183,19 @@ export function Chat({ course, user, manage }: { course: Course; user: Profile; 
         <input ref={picker} type="file" multiple accept={fileTypes} hidden onChange={event => addFiles(event.target.files)} />
         <button type="button" className="edu-icon" aria-label="Прикрепить файл" title="Прикрепить файл" disabled={upload.busy || send.busy || files.length >= 5}
           onClick={() => picker.current?.click()}><Paperclip /></button>
-        <textarea aria-label="Сообщение" placeholder="Напишите сообщение…" rows={2} maxLength={4000} value={text} disabled={send.busy}
-          onChange={event => { pending.current = null; setText(event.target.value); }} />
-        <button className="edu-primary" aria-label="Отправить сообщение" disabled={send.busy || upload.busy || (!text.trim() && !files.length)}><Send /><span>Отправить</span></button>
+        <textarea aria-label={announcements ? 'Объявление' : 'Сообщение'}
+          placeholder={announcements ? 'Напишите объявление…' : 'Напишите сообщение…'} rows={2} maxLength={4000} value={text} disabled={send.busy}
+          onChange={event => { pending.current = null; setText(event.target.value); }}
+          onKeyDown={event => {
+            if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            if (!event.repeat) event.currentTarget.form?.requestSubmit();
+          }} />
+        <button className="edu-primary" aria-label={announcements ? 'Опубликовать объявление' : 'Отправить сообщение'}
+          disabled={send.busy || upload.busy || (!text.trim() && !files.length)}><Send /><span>{announcements ? 'Опубликовать' : 'Отправить'}</span></button>
       </div>
       {upload.busy && <small className="edu-muted" role="status">Загрузка вложений…</small>}
-    </form> : <p className="edu-compose edu-muted">В этом чате преподаватель публикует объявления.</p>}
+    </form> : <p className="edu-compose edu-muted">Объявления публикует преподаватель.</p>}
     {remove && <Modal title="Удалить сообщение?" close={() => setRemove(undefined)}>
       <p>Сообщение и его вложения пропадут из чата.</p><Feedback message={moderation.error} />
       <Actions><button className="edu-button" onClick={() => setRemove(undefined)}>Отмена</button>

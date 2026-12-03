@@ -1,13 +1,21 @@
 # Локальный запуск Docker
 
-Нужны PowerShell 7 и Docker Compose 2.20+ с Linux-контейнерами. Из корня проекта выполните:
+Нужен Docker Compose 2.20+ с Linux-контейнерами. При первом запуске из корня проекта:
 
-```powershell
-pwsh -File ./start-local.ps1
-```
+1. Создайте `.env` по корневому `.env.example` и заполните пароли и ключи. Для ключей, помеченных как Base64, генерируйте отдельные значения командой `openssl rand -base64 32`. Блок `lesson` нужен только для профиля онлайн-уроков.
+2. Если ключей ещё нет, создайте каталог `.local-docker` и сгенерируйте в нём пару JWT-ключей с помощью OpenSSL.
 
-Скрипт при первом запуске создаёт `.env` и пару JWT-ключей в `.local-docker`, затем запускает Next.js, Identity, Education, Assignment и их инфраструктуру. Откройте [платформу](http://localhost:8090). API сервисов доступны на портах 8080, 8081 и 8082 соответственно.
+   ```sh
+   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out .local-docker/jwt_private.pem
+   openssl pkey -in .local-docker/jwt_private.pem -pubout -out .local-docker/jwt_public.pem
+   ```
 
-При существующем `.env` сохраняйте пароли уже инициализированных БД и MinIO. Если каких-то переменных не хватает, сверяйтесь с `.env.example`. JWT внутри Docker подписываются ключом из `.local-docker`. При переходе с отдельно запущенного Identity войдите заново.
+   На Linux ограничьте доступ к каталогу командой `chmod 700 .local-docker` и разрешите контейнерам читать файлы ключей командой `chmod 644 .local-docker/jwt_private.pem .local-docker/jwt_public.pem`.
+
+С готовыми `.env` и ключами запустите `docker compose up` из корня. В Docker Desktop проект отображается как `repetitor-platform`. Откройте [платформу](http://localhost:8090). API Identity, Education и Assignment доступны на портах 8080, 8081 и 8082.
+
+Если вы переходите со старого проекта `tutor-platform-local`, остановите его и добавьте `REPETITOR_VOLUME_PREFIX=tutor-platform-local` и `REPETITOR_EXTERNAL_VOLUMES=true` в локальный `.env`, чтобы новый проект подключил существующие тома.
+
+При существующем `.env` сохраняйте пароли уже инициализированных БД и MinIO. Если каких-то переменных не хватает, сверяйтесь с `.env.example`. При переходе с отдельно запущенного Identity войдите заново.
 
 Для проверки состояния и остановки используйте `docker compose ps -a` и `docker compose down`. Данные остаются в именованных томах. Все образы приложений собираются из корневого `Dockerfile`.

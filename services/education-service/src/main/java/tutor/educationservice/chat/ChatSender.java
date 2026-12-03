@@ -12,11 +12,12 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 import tutor.educationservice.common.error.ApiException;
 import tutor.educationservice.common.pagination.CursorProperties;
+import tutor.educationservice.course.Course.ChatMode;
 import tutor.educationservice.security.CurrentUser;
 
 @Service
 class ChatSender {
-    record Command(UUID clientMessageId, String text, List<UUID> attachmentIds) {}
+    record Command(UUID clientMessageId, String text, List<UUID> attachmentIds, ChatMode mode) {}
     record Result(UUID messageId, ChatMessage created) {}
     private record Content(String text, List<UUID> attachmentIds) {}
     private record Receipt(UUID messageId, String hash) {}
@@ -37,11 +38,13 @@ class ChatSender {
 
     @Transactional
     public Result send(UUID course, Command command) {
-        var role = access.writer(course);
+        var mode = command == null || command.mode() == null ? ChatMode.NORMAL : command.mode();
+        var role = access.writer(course, mode);
         var user = CurrentUser.get();
         Content content = content(command);
         UUID clientId = command.clientMessageId();
-        String hash = hash(content);
+        boolean announcement = mode == ChatMode.ANNOUNCEMENTS;
+        String hash = hash(content, announcement);
         var receipts = jdbc.query("""
                 select message_id, request_hash from chat_send_receipt where course_id = ? and author_id = ? and client_message_id = ?
                 """, (row, index) -> new Receipt(row.getObject(1, UUID.class), row.getString(2)), course, user.id(), clientId);
@@ -57,9 +60,10 @@ class ChatSender {
         }
         UUID id = UUID.randomUUID();
         var message = jdbc.queryForObject("""
-                insert into chat_message(id, course_id, author_id, author_role, author_display_name, body, client_message_id)
-                values (?, ?, ?, ?, ?, ?, ?) returning *
-                """, (row, index) -> ChatHistory.message(row), id, course, user.id(), role.name(), user.displayName(), content.text(), clientId);
+                insert into chat_message(id, course_id, author_id, author_role, author_display_name, body, client_message_id, announcement)
+                values (?, ?, ?, ?, ?, ?, ?, ?) returning *
+                """, (row, index) -> ChatHistory.message(row), id, course, user.id(), role.name(), user.displayName(),
+                content.text(), clientId, announcement);
         if (!content.attachmentIds().isEmpty()) attach(course, user.id(), id, content.attachmentIds());
         jdbc.update("""
                 insert into chat_send_receipt(course_id, author_id, client_message_id, message_id, request_hash) values (?, ?, ?, ?, ?)
@@ -91,11 +95,12 @@ class ChatSender {
         return new Content(text, List.copyOf(files));
     }
 
-    private String hash(Content content) {
+    private String hash(Content content, boolean announcement) {
         try {
             var mac = Mac.getInstance("HmacSHA256");
             mac.init(key);
             mac.update("education.chat.send.v1\n".getBytes(StandardCharsets.UTF_8));
+            if (announcement) mac.update("announcement\n".getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(mac.doFinal(mapper.writeValueAsBytes(content)));
         } catch (GeneralSecurityException exception) {
             throw new IllegalStateException("Cannot hash chat command", exception);

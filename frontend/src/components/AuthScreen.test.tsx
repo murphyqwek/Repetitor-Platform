@@ -27,6 +27,16 @@ it('logs in then redirects to required profile completion, without storing token
   expect(storageWrite).not.toHaveBeenCalled();
 });
 
+it.each(['TEACHER', 'STUDENT'] as const)('opens courses directly after login as %s', async role => {
+  vi.spyOn(api, 'login').mockResolvedValue();
+  vi.spyOn(api, 'me').mockResolvedValue({ ...profile, roles: [role], nameRequested: true });
+  render(<AuthScreen mode="login" />);
+  await userEvent.type(screen.getByLabelText('Логин'), 'demo-user');
+  await userEvent.type(screen.getByLabelText('Пароль', { exact: true }), 'password123');
+  await userEvent.click(screen.getByRole('button', { name: 'Войти' }));
+  await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/learn'));
+});
+
 it('toggles password visibility and retains useful login errors', async () => {
   vi.spyOn(api, 'login').mockRejectedValue(new ApiError(401, 'Неверный логин или пароль'));
   render(<AuthScreen mode="login" />);

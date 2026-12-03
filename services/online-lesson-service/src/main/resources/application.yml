@@ -1,0 +1,28 @@
+spring:
+  application:
+    name: online-lesson-service
+  datasource:
+    url: ${LESSON_DB_URL}
+    username: ${LESSON_DB_USER}
+    password: ${LESSON_DB_PASSWORD}
+    hikari:
+      connection-timeout: 3000
+  mongodb:
+    uri: ${LESSON_MONGO_URI}
+
+server:
+  port: ${LESSON_PORT:8083}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db

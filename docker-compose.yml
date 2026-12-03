@@ -1,4 +1,4 @@
-name: tutor-platform-local
+name: repetitor-platform
 
 include:
   - Docker/local/compose.yml
