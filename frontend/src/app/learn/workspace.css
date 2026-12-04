@@ -294,6 +294,21 @@
 .edu-form-stack { display: grid; gap: 12px; }
 .edu-form-stack .edu-field, .edu-form-bar .edu-field { margin: 0; }
 .edu-fields-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr)); gap: 12px; }
+.edu-notification-channels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 12px;
+}
+.edu-notification-channels > section { min-width: 0; border: 1px solid var(--border); border-radius: 9px; padding: 14px; }
+.edu-notification-channels > section > p { overflow-wrap: anywhere; }
+.edu-notification-code {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 7px 10px;
+  background: var(--theme-soft, #faf4f5);
+  letter-spacing: .08em;
+  user-select: all;
+}
 .edu-form-bar { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin: 12px 0; }
 .edu-form-bar .edu-field { flex: 1 1 155px; }
 .edu-pagination, .edu-selection { margin: 10px 0; }

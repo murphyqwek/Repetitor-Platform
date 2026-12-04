@@ -2,7 +2,7 @@
 
 ## Публичный API
 
-Планируемый префикс `/api/v1/notifications`. Next.js добавляет точечные маршруты в `frontend/src/app/api/v1/notifications`, чтобы сохранить существующий маршрут по умолчанию в Identity. Для авторизованных операций использовать тот же механизм session/CSRF, что и у шлюза Education. Java определяет владельца по `sub` пользовательского JWT. Ошибки возвращаются как `application/problem+json` со стабильным `code`. Все ответы с настройками или привязкой используют `Cache-Control: no-store`.
+Префикс `/api/v1/notifications` обслуживается точечными маршрутами Next.js в `frontend/src/app/api/v1/notifications`. Маршрут по умолчанию для остальных API остаётся в Identity. Авторизованные операции используют тот же механизм session/CSRF, что и шлюз Education. Java определяет владельца по `sub` пользовательского JWT. Ошибки сервиса возвращаются как `application/problem+json` со стабильным `code`. Ответы с настройками или привязкой используют `Cache-Control: no-store`.
 
 | Метод и путь | Request | Успех |
 |---|---|---|
@@ -47,7 +47,7 @@
 
 ### Интерфейс
 
-- Добавить панель «Уведомления» на текущую страницу профиля в `frontend/src/account/Account.tsx` отдельным компонентом. Каналы показывают состояние независимо.
+- Панель «Уведомления» открывается на текущей странице профиля в `frontend/src/account/Account.tsx`. Каналы показывают состояние независимо.
 - Email: форма запроса и замены неподтверждённого адреса, таймер по `nextRequestAt`, сообщение «Письмо поставлено в очередь». Во время запроса кнопка недоступна. После достижения указанного времени пользователь может запросить письмо вручную.
 - Telegram: «Получить код», отображение и копирование кода, «Открыть бота». После возвращения из бота обновлять состояние при фокусе окна или по явному действию «Проверить привязку». Серверное состояние используется для отображения результата.
 - У привязанного канала отображать кнопку «Выключить уведомления» или «Включить уведомления». Заблокировать кнопку до ответа PATCH, при ошибке показать её и сохранить последнее подтверждённое состояние.
@@ -55,14 +55,15 @@
 
 ## Внутренние API
 
-Все пути ниже планируемые, кроме перечисленных существующих Identity-маршрутов. Сетевой доступ и токены заданы для каждой пары. Обычный пользовательский JWT не даёт доступ к этим операциям.
+Маршруты Telegram и базовая проверка пользователя в Identity реализованы. Сетевой доступ и токены заданы для каждой пары. Для доступа требуются сервисные JWT.
 
 | Направление | Метод и путь | Контракт |
 |---|---|---|
-| Python → Notification | `POST /internal/v1/notifications/telegram/confirm` | Scope `telegram:confirm`. `{"code":"7VK2M-P4QDX","chatId":123456789}`. `200` CONFIRMED для первого подтверждения и повтора того же кода из того же чата в срок. `410` для недоступного кода, `409` для занятого чата без сведений о владельце. Проверка формата chat ID и кода на стороне Java. |
+| Python → Notification | `POST /internal/v1/notifications/telegram/confirm` | Scope `telegram:confirm`. `{"code":"7VK2M-P4QDX","chatId":123456789}`. `200` CONFIRMED для первого подтверждения и повтора того же кода из того же чата в срок. `410` для недоступного кода, `409` для занятого чата без сведений о владельце, `429 TELEGRAM_BINDING_RATE_LIMIT` при превышении лимита Java. Проверка формата chat ID и кода на стороне Java. |
 | Notification → Python | `POST /internal/v1/telegram/messages` | Scope `telegram:send`. `{"deliveryId":"uuid","chatId":123456789,"text":"…"}`. `200` с `providerMessageId` или типизированная ошибка согласно [telegram-bot.md](telegram-bot.md). |
 | Notification → Education | `POST /internal/v1/notifications/education/recipients` | Scope `notification:recipients:read`. DTO `{courseId, cursor?, limit?, onlyStudentIds?}`. Стандартный режим постранично возвращает `{studentIds,nextCursor}`. Точечный режим с `onlyStudentIds` возвращает пересечение с текущим составом, максимум 100 ID за запрос, без cursor. Если курс недоступен для текущего расписания, ответ `404 COURSE_NOT_FOUND`. |
-| Notification → Identity | `POST /internal/v1/users/batch` | Существующий DTO `{userIds}` и ответ `{users,missingUserIds}` по 500 ID. Дать отдельному notification issuer право `users:read` и сохранить существующий Assignment-обработчик. |
+| Notification → Identity | `GET /internal/v1/notifications/identity/users/{id}` | Реализован в этапе 1. Scope `users:read`. Возвращает `{id,blocked}` для проверки профиля и подтверждения привязки. |
+| Notification → Identity | `POST /internal/v1/users/batch` | Существующий DTO `{userIds}` и ответ `{users,missingUserIds}` по 500 ID. Метод принимает сервисные токены Assignment и Notification со scope `users:read`. |
 | Notification → Identity | `GET /internal/v1/notifications/identity/active-admins` | Планируемый `users:read` маршрут, нужен только для `TaskImportFailed`. Возвращает постраничные `{userIds,nextCursor}` действующих незаблокированных администраторов. |
 | Notification → Assignment | `POST /internal/v1/notifications/assignment/reminder-validity` | Планируемый scope `notification:reminder:read`. `{submissionId,studentId,deadlineRevision}` → `{eligible,effectiveDeadlineAt}`. Несуществующая или уже терминальная работа возвращает `eligible:false`. |
 

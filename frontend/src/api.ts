@@ -46,15 +46,23 @@ async function send<T>(path: string, method = 'GET', body?: unknown): Promise<T>
   return (text ? JSON.parse(text) : undefined) as T;
 }
 
+let refreshing: Promise<void> | undefined;
+
+function refresh() {
+  refreshing ??= send<void>('/auth/refresh', 'POST').finally(() => { refreshing = undefined; });
+  return refreshing;
+}
+
 export const api = {
   session: async (): Promise<Profile> => {
     try { return await send<Profile>('/users/me'); }
     catch (error) {
       if (!(error instanceof ApiError) || error.status !== 401) throw error;
-      await send<void>('/auth/refresh', 'POST');
+      await refresh();
       return send<Profile>('/users/me');
     }
   },
+  refresh,
   me: () => send<Profile>('/users/me'),
   login: (login: string, password: string) => send<void>('/auth/login', 'POST', { login, password }),
   parent: (body: { login: string; password: string; invitationCode: string; policyVersion: string }) =>

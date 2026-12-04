@@ -6,6 +6,7 @@
 2. Если ключей ещё нет, создайте каталог `.local-docker` и сгенерируйте в нём пару JWT-ключей с помощью OpenSSL.
 
    ```sh
+   mkdir -p .local-docker
    openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out .local-docker/jwt_private.pem
    openssl pkey -in .local-docker/jwt_private.pem -pubout -out .local-docker/jwt_public.pem
    ```
@@ -18,4 +19,4 @@
 
 При существующем `.env` сохраняйте пароли уже инициализированных БД и MinIO. Если каких-то переменных не хватает, сверяйтесь с `.env.example`. При переходе с отдельно запущенного Identity войдите заново.
 
-Для проверки состояния и остановки используйте `docker compose ps -a` и `docker compose down`. Данные остаются в именованных томах. Все образы приложений собираются из корневого `Dockerfile`.
+Для проверки состояния и остановки используйте `docker compose ps -a` и `docker compose down`. Данные остаются в именованных томах. Основные образы собираются из корневого `Dockerfile`. У Telegram-бота отдельный Dockerfile и профиль запуска. [Инструкция для бота](docs/артефакты/notification-service/telegram-bot.md#запуск-python-сервиса)

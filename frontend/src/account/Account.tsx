@@ -7,6 +7,7 @@ import { BookOpen, LogOut } from 'lucide-react';
 import { api, ApiError, errorMessage, type Profile } from '../api';
 import { Feedback, Field, Loading } from '../education/controls';
 import { request, useAction } from '../education/client';
+import { NotificationPanel } from '../notifications/NotificationPanel';
 import { ParentStudents, StudentRequests } from './Students';
 import { Directory, Invitations } from './Staff';
 
@@ -55,7 +56,7 @@ export function Account() {
     <nav className="edu-tabs" aria-label="Разделы аккаунта">
       {sections.map(item => <button key={item.id} aria-pressed={current === item.id} onClick={() => setSection(item.id)}>{item.label}</button>)}
     </nav>
-    {current === 'profile' && <ProfileForm user={user} saved={setUser} />}
+    {current === 'profile' && <><ProfileForm user={user} saved={setUser} /><NotificationPanel key={user.id} /></>}
     {current === 'students' && <ParentStudents />}
     {current === 'requests' && <StudentRequests />}
     {current === 'invites' && <><Invitations kind="parents" />{admin && <Invitations kind="teacher" />}</>}

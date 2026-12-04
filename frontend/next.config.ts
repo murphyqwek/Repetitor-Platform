@@ -8,6 +8,12 @@ const config: NextConfig = {
   async rewrites() {
     return [{ source: '/api/:path*', destination: `${backend.replace(/\/$/, '')}/api/:path*` }];
   },
+  async headers() {
+    return [{
+      source: '/notifications/email/confirm',
+      headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }],
+    }];
+  },
 };
 
 export default config;
