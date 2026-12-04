@@ -53,3 +53,10 @@ notification:
     display-zone: ${NOTIFICATION_DISPLAY_ZONE:Europe/Moscow}
   assignment:
     enabled: ${NOTIFICATION_ASSIGNMENT_ENABLED:false}
+    url: ${NOTIFICATION_ASSIGNMENT_URL:http://localhost:8082}
+    signing-key: ${NOTIFICATION_ASSIGNMENT_SIGNING_KEY:}
+    bootstrap-servers: ${NOTIFICATION_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    topic: ${ASSIGNMENT_EVENTS_TOPIC:assignment.events.v1}
+    group-id: ${NOTIFICATION_ASSIGNMENT_GROUP_ID:notification-assignment-v1}
+    offset-reset: ${NOTIFICATION_ASSIGNMENT_OFFSET_RESET:latest}
+    display-zone: ${NOTIFICATION_DISPLAY_ZONE:Europe/Moscow}

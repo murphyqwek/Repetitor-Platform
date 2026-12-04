@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -13,6 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import jakarta.servlet.Filter;
 import java.nio.file.Files;
+import java.net.URI;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.interfaces.RSAPrivateKey;
@@ -53,6 +56,7 @@ import org.springframework.web.context.WebApplicationContext;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.ObjectMapper;
 
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(properties = {
@@ -88,7 +92,9 @@ class BindingIntegrationTest {
     @Autowired BindingSecrets secrets;
     @Autowired EmailConfirmationQueue emailQueue;
     @Autowired EmailConfirmationWorker emailWorker;
-    @Autowired EducationNotificationStore educationQueue;
+    @Autowired EventNotificationStore eventQueue;
+    @Autowired EducationScheduleEvents educationEvents;
+    @Autowired EventDelivery eventDelivery;
     @Autowired BindingStore bindingStore;
     @Autowired NotificationMaintenance maintenance;
 
@@ -105,36 +111,116 @@ class BindingIntegrationTest {
         bindingStore.insertContact(user, Channel.EMAIL, "student@example.org", "student@example.org", null, START);
         bindingStore.insertContact(user, Channel.TELEGRAM, null, null, 123L, START);
         var event = educationEvent(START);
-        educationQueue.record(event);
-        educationQueue.record(event);
-        var claimed = educationQueue.claimInbox().orElseThrow();
-        educationQueue.finishInbox(claimed, Set.of(user, UUID.randomUUID()));
-        assertTrue(educationQueue.claimInbox().isEmpty());
+        recordEducation(event);
+        recordEducation(event);
+        var claimed = eventQueue.claimInbox(EducationScheduleEvents.SOURCE).orElseThrow();
+        finishEducation(claimed, Set.of(user, UUID.randomUUID()));
+        assertTrue(eventQueue.claimInbox(EducationScheduleEvents.SOURCE).isEmpty());
 
-        var first = educationQueue.claimDelivery().orElseThrow();
+        var first = eventQueue.claimDelivery(EducationScheduleEvents.SOURCE).orElseThrow();
         bindingStore.setEnabled(user, first.channel(), false, START);
         bindingStore.setEnabled(user, first.channel(), true, START);
-        assertTrue(educationQueue.startDelivery(first).isEmpty());
+        assertTrue(eventQueue.startDelivery(first).isEmpty());
         assertEquals("SKIPPED", educationDeliveryStatus(first.id()));
 
-        var second = educationQueue.claimDelivery().orElseThrow();
+        var second = eventQueue.claimDelivery(EducationScheduleEvents.SOURCE).orElseThrow();
         assertNotEquals(first.channel(), second.channel());
-        assertTrue(educationQueue.startDelivery(second).isPresent());
+        assertTrue(eventQueue.startDelivery(second).isPresent());
         clock.now = START.plusSeconds(61);
-        educationQueue.recoverExpired();
+        eventQueue.recoverExpired(EducationScheduleEvents.SOURCE);
         assertEquals("UNKNOWN", educationDeliveryStatus(second.id()));
-        assertTrue(educationQueue.claimDelivery().isEmpty());
+        assertTrue(eventQueue.claimDelivery(EducationScheduleEvents.SOURCE).isEmpty());
+    }
+
+    @Test
+    void educationPlanningSkipsEventsOlderThanTheCurrentChannelSettings() {
+        UUID user = UUID.randomUUID();
+        bindingStore.lockProfile(user);
+        bindingStore.insertContact(user, Channel.EMAIL, "student@example.org", "student@example.org", null, START);
+        bindingStore.setEnabled(user, Channel.EMAIL, false, START);
+
+        clock.now = START.plusSeconds(1);
+        var oldEvent = educationEvent(clock.now);
+        recordEducation(oldEvent);
+        var claim = eventQueue.claimInbox(EducationScheduleEvents.SOURCE).orElseThrow();
+
+        clock.now = START.plusSeconds(2);
+        bindingStore.setEnabled(user, Channel.EMAIL, true, clock.now);
+        bindingStore.insertContact(user, Channel.TELEGRAM, null, null, 123L, clock.now);
+        finishEducation(claim, Set.of(user));
+        assertTrue(eventQueue.claimDelivery(EducationScheduleEvents.SOURCE).isEmpty());
+
+        var newEvent = educationEvent(clock.now);
+        recordEducation(newEvent);
+        finishEducation(eventQueue.claimInbox(EducationScheduleEvents.SOURCE).orElseThrow(), Set.of(user));
+        var first = eventQueue.claimDelivery(EducationScheduleEvents.SOURCE).orElseThrow();
+        var second = eventQueue.claimDelivery(EducationScheduleEvents.SOURCE).orElseThrow();
+        assertEquals(Set.of(Channel.EMAIL, Channel.TELEGRAM), Set.of(first.channel(), second.channel()));
+        assertTrue(eventQueue.claimDelivery(EducationScheduleEvents.SOURCE).isEmpty());
     }
 
     @Test
     void educationInboxExpiresAfterTwentyFourHours() {
         var event = educationEvent(START.minus(Duration.ofHours(24)));
-        educationQueue.record(event);
-        assertTrue(educationQueue.claimInbox().isEmpty());
-        educationQueue.recoverExpired();
+        recordEducation(event);
+        assertTrue(eventQueue.claimInbox(EducationScheduleEvents.SOURCE).isEmpty());
+        eventQueue.recoverExpired(EducationScheduleEvents.SOURCE);
         assertEquals("EVENT_EXPIRED", jdbc.sql("""
                 SELECT error_code FROM notification_inbox WHERE source = 'EDUCATION' AND event_id = :id
                 """).param("id", event.id()).query(String.class).single());
+    }
+
+    @Test
+    void assignmentDeduplicatesBySourceAndRechecksReminderBeforeSending() {
+        UUID user = UUID.randomUUID();
+        UUID submission = UUID.randomUUID();
+        bindingStore.lockProfile(user);
+        bindingStore.insertContact(user, Channel.TELEGRAM, null, null, 123L, START);
+
+        var assignment = new AssignmentEvents(new ObjectMapper());
+        var education = educationEvent(START);
+        var request = new AssignmentEvents.ReminderRequest(submission, user, 2);
+        var event = new AssignmentEvents.Event(education.id(), AssignmentEvents.Type.AssignmentDeadlineReminder,
+                START, submission, 3, new AssignmentEvents.Recipient(AssignmentEvents.Role.STUDENT, user),
+                "Работа", START.plusSeconds(3600), new AssignmentEvents.Reminder(request, 1, START));
+        var decoded = new AssignmentEvents.Decoded(event.id(), event, null);
+        recordEducation(education);
+        assignment.record(eventQueue, decoded);
+        assignment.record(eventQueue, decoded);
+
+        var identity = mock(IdentityAccess.class);
+        when(identity.activeUsers(Set.of(user), "STUDENT")).thenReturn(Set.of(user));
+        var reminders = mock(AssignmentReminderAccess.class);
+        var shorterDeadline = START.plusSeconds(1200);
+        when(reminders.validity(request)).thenReturn(new AssignmentEvents.ReminderValidity(true, shorterDeadline),
+                new AssignmentEvents.ReminderValidity(false, null));
+        var settings = new AssignmentEventsSettings("http://assignment", "", "kafka:29092", "assignment.events.v1",
+                "notification-assignment-v1", "latest", ZoneOffset.UTC);
+        var mail = new EmailSettings(URI.create("http://localhost:8090"), "", "", "");
+        var worker = new AssignmentNotificationWorker(eventQueue, assignment, reminders, identity, eventDelivery,
+                settings, mail, clock);
+
+        var claim = eventQueue.claimInbox(AssignmentEvents.SOURCE).orElseThrow();
+        assertEquals(event, assignment.readStored(claim.event()));
+        worker.plan(claim);
+        var delivery = eventQueue.claimDelivery(AssignmentEvents.SOURCE).orElseThrow();
+        assertEquals(shorterDeadline, delivery.expiresAt());
+        worker.deliver(delivery);
+
+        assertEquals("SKIPPED", educationDeliveryStatus(delivery.id()));
+        assertEquals("REMINDER_INACTIVE", jdbc.sql("SELECT error_code FROM notification_delivery WHERE id = :id")
+                .param("id", delivery.id()).query(String.class).single());
+        assertTrue(eventQueue.claimDelivery(AssignmentEvents.SOURCE).isEmpty());
+        assertTrue(eventQueue.claimInbox(AssignmentEvents.SOURCE).isEmpty());
+        assertTrue(eventQueue.claimInbox(EducationScheduleEvents.SOURCE).isPresent());
+    }
+
+    private void recordEducation(EducationScheduleEvents.Decoded decoded) {
+        educationEvents.record(eventQueue, decoded);
+    }
+
+    private void finishEducation(EventNotificationStore.InboxClaim claim, Set<UUID> users) {
+        eventQueue.finishInbox(claim, users, claim.event().expiry());
     }
 
     private static EducationScheduleEvents.Decoded educationEvent(Instant occurredAt) {
@@ -321,8 +407,8 @@ class BindingIntegrationTest {
         bindings.requestTelegram(user);
         emailWorker.poll();
         var event = educationEvent(START);
-        educationQueue.record(event);
-        educationQueue.finishInbox(educationQueue.claimInbox().orElseThrow(), Set.of());
+        recordEducation(event);
+        finishEducation(eventQueue.claimInbox(EducationScheduleEvents.SOURCE).orElseThrow(), Set.of());
 
         clock.now = START.plus(Duration.ofHours(26)).minusSeconds(1);
         maintenance.sweep();

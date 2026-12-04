@@ -71,8 +71,8 @@ class EducationScheduleEventsTest {
         return events.decode(TOPIC, 2, 11, bytes(COURSE.toString()), bytes(json));
     }
 
-    private static EducationMessage message(EducationScheduleEvents.Event event) {
-        return EducationMessage.from(event, ZoneId.of("Europe/Moscow"), URI.create("https://platform.example.org"));
+    private static EventMessage message(EducationScheduleEvents.Event event) {
+        return EventMessage.education(event, ZoneId.of("Europe/Moscow"), URI.create("https://platform.example.org"));
     }
 
     private static byte[] bytes(String value) {

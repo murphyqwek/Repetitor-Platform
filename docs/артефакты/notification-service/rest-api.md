@@ -55,7 +55,7 @@
 
 ## Внутренние API
 
-Маршруты Telegram и базовая проверка пользователя в Identity реализованы. Сетевой доступ и токены заданы для каждой пары. Для доступа требуются сервисные JWT.
+Для внутренних маршрутов используются сервисные JWT с отдельным ключом для каждой пары сервисов.
 
 | Направление | Метод и путь | Контракт |
 |---|---|---|
@@ -64,8 +64,8 @@
 | Notification → Education | `POST /internal/v1/notifications/education/recipients` | Scope `notification:recipients:read`. DTO `{courseId, cursor?, limit?, onlyStudentIds?}`. Стандартный режим постранично возвращает `{studentIds,nextCursor}`. Точечный режим с `onlyStudentIds` возвращает пересечение с текущим составом, максимум 100 ID за запрос, без cursor. Если курс недоступен для текущего расписания, ответ `404 COURSE_NOT_FOUND`. |
 | Notification → Identity | `GET /internal/v1/notifications/identity/users/{id}` | Реализован в этапе 1. Scope `users:read`. Возвращает `{id,blocked}` для проверки профиля и подтверждения привязки. |
 | Notification → Identity | `POST /internal/v1/users/batch` | Существующий DTO `{userIds}` и ответ `{users,missingUserIds}` по 500 ID. Метод принимает сервисные токены Assignment и Notification со scope `users:read`. |
-| Notification → Identity | `GET /internal/v1/notifications/identity/active-admins` | Планируемый `users:read` маршрут, нужен только для `TaskImportFailed`. Возвращает постраничные `{userIds,nextCursor}` действующих незаблокированных администраторов. |
-| Notification → Assignment | `POST /internal/v1/notifications/assignment/reminder-validity` | Планируемый scope `notification:reminder:read`. `{submissionId,studentId,deadlineRevision}` → `{eligible,effectiveDeadlineAt}`. Несуществующая или уже терминальная работа возвращает `eligible:false`. |
+| Notification → Identity | `GET /internal/v1/notifications/identity/active-admins?after={cursor}` | Scope `notification:admins:read`. Для `TaskImportFailed` возвращает до 100 UUID незаблокированных администраторов в `{userIds,nextCursor}`. Для первой страницы `after` опускают. Перед отправкой роль и блокировка повторно проверяются через batch. |
+| Notification → Assignment | `POST /internal/v1/notifications/assignment/reminder-validity` | Клиент Notification использует scope `notification:reminder:read`. `{submissionId,studentId,deadlineRevision}` → `{eligible,effectiveDeadlineAt}`. Провайдер Assignment должен возвращать `eligible:false` для отсутствующей или терминальной работы. Пока маршрут отсутствует, клиент откладывает отправку напоминания. |
 
 Education переиспользует собственный запрос актуального состава и порядок курсорной пагинации. Identity отдаёт только существующих пользователей. Проверять актуальный статус пользователя через Identity при обработке профиля и при подтверждении привязки. Получателя перепроверять перед фактической отправкой. Внутренние ошибки авторизации возвращаются как `401/403`, ошибки зависимостей доступны для отложенного повтора в очереди.
 

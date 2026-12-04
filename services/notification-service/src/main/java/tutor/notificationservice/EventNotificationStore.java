@@ -16,46 +16,51 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
-import static tutor.notificationservice.EducationScheduleEvents.SOURCE;
-
 @Repository
-class EducationNotificationStore {
+class EventNotificationStore {
     private static final Duration TTL = Duration.ofHours(24);
     private static final Duration LEASE = Duration.ofSeconds(60);
     private final JdbcClient jdbc;
     private final BindingStore bindings;
-    private final EducationScheduleEvents events;
     private final Clock clock;
 
-    EducationNotificationStore(JdbcClient jdbc, BindingStore bindings, EducationScheduleEvents events, Clock clock) {
+    EventNotificationStore(JdbcClient jdbc, BindingStore bindings, Clock clock) {
         this.jdbc = jdbc;
         this.bindings = bindings;
-        this.events = events;
         this.clock = clock;
     }
 
-    record InboxClaim(EducationScheduleEvents.Event event, UUID lease, int attempts) {}
+    record Event(UUID id, String type, Instant occurredAt, String payload) {
+        Instant expiry() {
+            return occurredAt.plus(TTL);
+        }
+    }
+
+    record InboxClaim(String source, Event event, UUID lease, int attempts) {}
     record DeliveryClaim(UUID id, UUID userId, Channel channel, long revision, UUID lease, Instant expiresAt,
-                         int attempts, EducationScheduleEvents.Event event) {}
+                         int attempts, Event event) {
+        DeliveryClaim endingAt(Instant deadline) {
+            return new DeliveryClaim(id, userId, channel, revision, lease, deadline, attempts, event);
+        }
+    }
     enum Outcome { ACCEPTED, RETRY, SKIPPED, FAILED, UNKNOWN }
 
     @Transactional
-    public void record(EducationScheduleEvents.Decoded decoded) {
-        var event = decoded.event();
+    public void record(String source, UUID id, Event event, String rejection) {
         jdbc.sql("""
                 INSERT INTO notification_inbox
                     (source, event_id, event_type, payload, occurred_at, received_at, status, next_attempt_at, error_code)
                 VALUES (:source, :id, :type, CAST(:payload AS jsonb), :occurred, :now, :status, :now, :error)
                 ON CONFLICT (source, event_id) DO NOTHING
-                """).param("source", SOURCE).param("id", decoded.id())
-                .param("type", event == null ? "REJECTED" : event.type().name())
-                .param("payload", event == null ? null : events.payload(event))
+                """).param("source", source).param("id", id)
+                .param("type", event == null ? "REJECTED" : event.type())
+                .param("payload", event == null ? null : event.payload())
                 .param("occurred", event == null ? null : timestamp(event.occurredAt()))
                 .param("now", timestamp(clock.instant())).param("status", event == null ? "REJECTED" : "PENDING")
-                .param("error", decoded.rejection()).update();
+                .param("error", rejection).update();
     }
 
-    Optional<InboxClaim> claimInbox() {
+    Optional<InboxClaim> claimInbox(String source) {
         Instant now = clock.instant();
         UUID lease = UUID.randomUUID();
         return jdbc.sql("""
@@ -72,26 +77,25 @@ class EducationNotificationStore {
                 SET status = 'PROCESSING', attempts = attempts + 1, lease_id = :lease, lease_until = :leaseUntil
                 FROM ready WHERE i.source = :source AND i.event_id = ready.event_id
                 RETURNING i.event_id, i.event_type, i.occurred_at, i.payload::text AS payload, i.attempts
-                """).param("source", SOURCE).param("now", timestamp(now)).param("cutoff", timestamp(now.minus(TTL)))
+                """).param("source", source).param("now", timestamp(now)).param("cutoff", timestamp(now.minus(TTL)))
                 .param("lease", lease).param("leaseUntil", timestamp(now.plus(LEASE)))
-                .query((rs, row) -> new InboxClaim(readEvent(rs), lease, rs.getInt("attempts"))).optional();
+                .query((rs, row) -> new InboxClaim(source, readEvent(rs), lease, rs.getInt("attempts"))).optional();
     }
 
     boolean renewInbox(InboxClaim claim) {
         Instant now = clock.instant();
-        if (!claim.event().occurredAt().plus(TTL).isAfter(now)) return false;
+        if (!claim.event().expiry().isAfter(now)) return false;
         return jdbc.sql("""
                 UPDATE notification_inbox SET lease_until = :until
                 WHERE source = :source AND event_id = :id AND status = 'PROCESSING'
                     AND lease_id = :lease AND lease_until > :now
-                """).param("source", SOURCE).param("id", claim.event().id()).param("lease", claim.lease())
+                """).param("source", claim.source()).param("id", claim.event().id()).param("lease", claim.lease())
                 .param("until", timestamp(now.plus(LEASE))).param("now", timestamp(now)).update() == 1;
     }
 
     @Transactional
-    public void finishInbox(InboxClaim claim, Set<UUID> recipients) {
+    public void finishInbox(InboxClaim claim, Set<UUID> recipients, Instant expires) {
         Instant now = clock.instant();
-        Instant expires = claim.event().occurredAt().plus(TTL);
         boolean expired = !expires.isAfter(now);
         if (!completeInbox(claim, "PROCESSED", expired ? "EVENT_EXPIRED" : null, now, now) || expired) return;
 
@@ -102,18 +106,20 @@ class EducationNotificationStore {
                         event_id, status, available_at, expires_at, updated_at)
                     SELECT gen_random_uuid(), 'EVENT', user_id, channel, revision, :source,
                         :event, 'PENDING', :now, :expires, :now
-                    FROM notification_channel WHERE enabled AND user_id IN (:ids)
+                    FROM notification_channel
+                    WHERE enabled AND updated_at <= :occurred AND user_id IN (:ids)
                     ON CONFLICT DO NOTHING
-                    """).param("source", SOURCE).param("event", claim.event().id()).param("now", timestamp(now))
+                    """).param("source", claim.source()).param("event", claim.event().id()).param("now", timestamp(now))
+                    .param("occurred", timestamp(claim.event().occurredAt()))
                     .param("expires", timestamp(expires)).param("ids", ids.subList(start, Math.min(start + 500, ids.size())))
                     .update();
         }
     }
 
-    void retryInbox(InboxClaim claim) {
+    void retryInbox(InboxClaim claim, Instant expires) {
         Instant now = clock.instant();
         Instant next = now.plus(backoff(claim.attempts()));
-        boolean retry = next.isBefore(claim.event().occurredAt().plus(TTL));
+        boolean retry = next.isBefore(expires);
         completeInbox(claim, retry ? "RETRY" : "PROCESSED",
                 retry ? "RECIPIENTS_UNAVAILABLE" : "EVENT_EXPIRED", retry ? next : now, now);
     }
@@ -124,12 +130,12 @@ class EducationNotificationStore {
                     lease_id = NULL, lease_until = NULL
                 WHERE source = :source AND event_id = :id AND status = 'PROCESSING'
                     AND lease_id = :lease AND lease_until > :now
-                """).param("source", SOURCE).param("id", claim.event().id()).param("lease", claim.lease())
+                """).param("source", claim.source()).param("id", claim.event().id()).param("lease", claim.lease())
                 .param("status", status).param("error", error).param("next", timestamp(next))
                 .param("now", timestamp(now)).update() == 1;
     }
 
-    Optional<DeliveryClaim> claimDelivery() {
+    Optional<DeliveryClaim> claimDelivery(String source) {
         Instant now = clock.instant();
         UUID lease = UUID.randomUUID();
         return jdbc.sql("""
@@ -150,7 +156,7 @@ class EducationNotificationStore {
                 FROM ready WHERE d.id = ready.id
                 RETURNING d.id, d.user_id, d.channel, d.channel_revision, d.expires_at, d.attempts, d.event_id,
                     ready.event_type, ready.occurred_at, ready.payload::text AS payload
-                """).param("source", SOURCE).param("now", timestamp(now))
+                """).param("source", source).param("now", timestamp(now))
                 .param("lease", lease).param("leaseUntil", timestamp(now.plus(LEASE)))
                 .query((rs, row) -> new DeliveryClaim(rs.getObject("id", UUID.class), rs.getObject("user_id", UUID.class),
                         Channel.valueOf(rs.getString("channel")), rs.getLong("channel_revision"), lease,
@@ -198,14 +204,15 @@ class EducationNotificationStore {
         jdbc.sql("""
                 UPDATE notification_delivery SET status = :status, provider_message_id = :provider,
                     error_code = :error, available_at = :next, updated_at = :now, lease_id = NULL, lease_until = NULL,
+                    expires_at = least(expires_at, :expires),
                     send_started_at = CASE WHEN :status = 'RETRY' THEN NULL ELSE send_started_at END
                 WHERE id = :id AND status = 'PROCESSING' AND lease_id = :lease AND lease_until > :now
                 """).param("status", outcome.name()).param("provider", providerId).param("error", error)
-                .param("next", timestamp(next)).param("now", timestamp(now))
+                .param("next", timestamp(next)).param("now", timestamp(now)).param("expires", timestamp(claim.expiresAt()))
                 .param("id", claim.id()).param("lease", claim.lease()).update();
     }
 
-    void recoverExpired() {
+    void recoverExpired(String source) {
         Instant now = clock.instant();
         jdbc.sql("""
                 WITH expired AS (
@@ -217,7 +224,7 @@ class EducationNotificationStore {
                 UPDATE notification_inbox i
                 SET status = 'PROCESSED', error_code = 'EVENT_EXPIRED', lease_id = NULL, lease_until = NULL
                 FROM expired WHERE i.source = :source AND i.event_id = expired.event_id
-                """).param("source", SOURCE).param("cutoff", timestamp(now.minus(TTL)))
+                """).param("source", source).param("cutoff", timestamp(now.minus(TTL)))
                 .param("now", timestamp(now)).update();
         jdbc.sql("""
                 WITH expired AS (
@@ -234,11 +241,11 @@ class EducationNotificationStore {
                     error_code = CASE WHEN d.send_started_at IS NULL THEN 'EVENT_EXPIRED' ELSE 'PROVIDER_SEND_UNKNOWN' END,
                     lease_id = NULL, lease_until = NULL, updated_at = :now
                 FROM expired WHERE d.id = expired.id
-                """).param("source", SOURCE).param("now", timestamp(now)).update();
+                """).param("source", source).param("now", timestamp(now)).update();
     }
 
-    private EducationScheduleEvents.Event readEvent(ResultSet rs) throws SQLException {
-        return events.readStored(rs.getObject("event_id", UUID.class), rs.getString("event_type"),
+    private Event readEvent(ResultSet rs) throws SQLException {
+        return new Event(rs.getObject("event_id", UUID.class), rs.getString("event_type"),
                 rs.getObject("occurred_at", OffsetDateTime.class).toInstant(), rs.getString("payload"));
     }
 

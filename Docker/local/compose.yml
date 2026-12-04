@@ -344,29 +344,35 @@ services:
       timeout: 3s
       retries: 20
 
-  notification-education-topic:
+  notification-topics:
     profiles: [notification, notification-telegram]
     image: apache/kafka:4.1.1
     environment:
       NOTIFICATION_EDUCATION_ENABLED: ${NOTIFICATION_EDUCATION_ENABLED:-false}
       EDUCATION_SCHEDULE_TOPIC: ${EDUCATION_SCHEDULE_TOPIC:-education.schedule.v1}
+      NOTIFICATION_ASSIGNMENT_ENABLED: ${NOTIFICATION_ASSIGNMENT_ENABLED:-false}
+      ASSIGNMENT_EVENTS_TOPIC: ${ASSIGNMENT_EVENTS_TOPIC:-assignment.events.v1}
     entrypoint: ["/bin/sh", "-ec"]
     command:
       - |
-        case "$$NOTIFICATION_EDUCATION_ENABLED" in
-          [Tt][Rr][Uu][Ee]) ;;
-          *) exit 0 ;;
-        esac
         printf '%s\n' 'request.timeout.ms=5000' 'default.api.timeout.ms=7000' > /tmp/topic-admin.properties
-        for attempt in 1 2 3 4 5 6 7 8 9 10; do
-          if /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 \
-            --command-config /tmp/topic-admin.properties --create --if-not-exists \
-            --topic "$$EDUCATION_SCHEDULE_TOPIC" --partitions 3 --replication-factor 1; then
-            exit 0
-          fi
-          sleep 2
-        done
-        exit 1
+        create_topic() {
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            if /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 \
+              --command-config /tmp/topic-admin.properties --create --if-not-exists \
+              --topic "$$1" --partitions 3 --replication-factor 1; then
+              return 0
+            fi
+            sleep 2
+          done
+          return 1
+        }
+        case "$$NOTIFICATION_EDUCATION_ENABLED" in
+          [Tt][Rr][Uu][Ee]) create_topic "$$EDUCATION_SCHEDULE_TOPIC" ;;
+        esac
+        case "$$NOTIFICATION_ASSIGNMENT_ENABLED" in
+          [Tt][Rr][Uu][Ee]) create_topic "$$ASSIGNMENT_EVENTS_TOPIC" ;;
+        esac
     depends_on:
       kafka:
         condition: service_started
@@ -394,6 +400,11 @@ services:
       NOTIFICATION_EDUCATION_OFFSET_RESET: ${NOTIFICATION_EDUCATION_OFFSET_RESET:-latest}
       NOTIFICATION_DISPLAY_ZONE: ${NOTIFICATION_DISPLAY_ZONE:-Europe/Moscow}
       NOTIFICATION_ASSIGNMENT_ENABLED: ${NOTIFICATION_ASSIGNMENT_ENABLED:-false}
+      NOTIFICATION_ASSIGNMENT_URL: ${NOTIFICATION_ASSIGNMENT_URL:-http://assignment:8080}
+      NOTIFICATION_ASSIGNMENT_SIGNING_KEY: ${NOTIFICATION_ASSIGNMENT_SIGNING_KEY:-}
+      ASSIGNMENT_EVENTS_TOPIC: ${ASSIGNMENT_EVENTS_TOPIC:-assignment.events.v1}
+      NOTIFICATION_ASSIGNMENT_GROUP_ID: ${NOTIFICATION_ASSIGNMENT_GROUP_ID:-notification-assignment-v1}
+      NOTIFICATION_ASSIGNMENT_OFFSET_RESET: ${NOTIFICATION_ASSIGNMENT_OFFSET_RESET:-latest}
       NOTIFICATION_INBOX_RETENTION_DAYS: ${NOTIFICATION_INBOX_RETENTION_DAYS:-30}
       JWT_ISSUER: ${JWT_ISSUER:-rp-identity}
       NOTIFICATION_JWT_PUBLIC_KEY_LOCATION: file:/run/keys/identity-public.pem
@@ -417,7 +428,7 @@ services:
         condition: service_healthy
       notification-postgres:
         condition: service_healthy
-      notification-education-topic:
+      notification-topics:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "curl", "--fail", "--silent", "--max-time", "5", "http://localhost:8080/actuator/health/readiness"]

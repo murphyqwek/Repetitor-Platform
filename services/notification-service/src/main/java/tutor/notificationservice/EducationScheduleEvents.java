@@ -71,6 +71,16 @@ class EducationScheduleEvents {
         return json.writeValueAsString(data);
     }
 
+    void record(EventNotificationStore store, Decoded decoded) {
+        var event = decoded.event();
+        store.record(SOURCE, decoded.id(), event == null ? null : new EventNotificationStore.Event(event.id(),
+                event.type().name(), event.occurredAt(), payload(event)), decoded.rejection());
+    }
+
+    Event readStored(EventNotificationStore.Event event) {
+        return readStored(event.id(), event.type(), event.occurredAt(), event.payload());
+    }
+
     Event readStored(UUID id, String type, Instant occurredAt, String payload) {
         var root = json.readTree(payload);
         String stop = optionalText(root, "stopFromDate");

@@ -14,15 +14,15 @@ import org.springframework.scheduling.annotation.Scheduled;
 class NotificationMaintenance {
     private final JdbcClient jdbc;
     private final EmailConfirmationQueue confirmations;
-    private final EducationNotificationStore schedule;
+    private final EventNotificationStore events;
     private final Clock clock;
     private final Duration inboxRetention;
 
-    NotificationMaintenance(JdbcClient jdbc, EmailConfirmationQueue confirmations, EducationNotificationStore schedule,
+    NotificationMaintenance(JdbcClient jdbc, EmailConfirmationQueue confirmations, EventNotificationStore events,
                             Clock clock, @Value("${notification.inbox-retention-days}") int inboxRetentionDays) {
         this.jdbc = jdbc;
         this.confirmations = confirmations;
-        this.schedule = schedule;
+        this.events = events;
         this.clock = clock;
         if (inboxRetentionDays < 30) {
             throw new IllegalArgumentException("NOTIFICATION_INBOX_RETENTION_DAYS must be at least 30");
@@ -33,7 +33,8 @@ class NotificationMaintenance {
     @Scheduled(initialDelay = 300_000, fixedDelay = 300_000)
     void sweep() {
         confirmations.recoverExpired();
-        schedule.recoverExpired();
+        events.recoverExpired(EducationScheduleEvents.SOURCE);
+        events.recoverExpired(AssignmentEvents.SOURCE);
         var now = clock.instant();
         jdbc.sql("""
                 WITH expired AS (

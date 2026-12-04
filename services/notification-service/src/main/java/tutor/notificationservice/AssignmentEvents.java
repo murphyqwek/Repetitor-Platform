@@ -16,10 +16,13 @@ import tools.jackson.databind.ObjectReader;
 import static tutor.notificationservice.KafkaEventJson.*;
 
 class AssignmentEvents {
+    static final String SOURCE = "ASSIGNMENT";
     private static final Duration TTL = Duration.ofHours(24);
+    private final ObjectMapper mapper;
     private final ObjectReader reader;
 
     AssignmentEvents(ObjectMapper mapper) {
+        this.mapper = mapper;
         reader = mapper.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     }
 
@@ -55,13 +58,17 @@ class AssignmentEvents {
 
     record Event(UUID id, Type type, Instant occurredAt, UUID aggregateId, long aggregateSequence,
                  Recipient recipient, String title, Instant deadline, Reminder reminder) {
-        Optional<Instant> expiresAt(Instant now, ReminderValidity validity) {
+        Instant retryUntil() {
             Instant expires = occurredAt.plus(TTL);
+            return reminder != null && deadline.isBefore(expires) ? deadline : expires;
+        }
+
+        Optional<Instant> expiresAt(Instant now, ReminderValidity validity) {
+            Instant expires = retryUntil();
             if (reminder != null) {
                 if (validity == null || !validity.eligible() || validity.effectiveDeadlineAt() == null) {
                     return Optional.empty();
                 }
-                if (deadline.isBefore(expires)) expires = deadline;
                 if (validity.effectiveDeadlineAt().isBefore(expires)) expires = validity.effectiveDeadlineAt();
             }
             return now.isBefore(expires) ? Optional.of(expires) : Optional.empty();
@@ -69,6 +76,39 @@ class AssignmentEvents {
     }
 
     record Decoded(UUID id, Event event, String rejection) {}
+
+    void record(EventNotificationStore store, Decoded decoded) {
+        var event = decoded.event();
+        if (event == null) {
+            store.record(SOURCE, decoded.id(), null, decoded.rejection());
+            return;
+        }
+        var payload = mapper.createObjectNode().put("aggregateId", event.aggregateId().toString())
+                .put("aggregateSequence", event.aggregateSequence());
+        if (event.recipient().userId() != null) payload.put("userId", event.recipient().userId().toString());
+        if (event.title() != null) payload.put("title", event.title());
+        if (event.deadline() != null) payload.put("deadline", event.deadline().toString());
+        if (event.reminder() != null) {
+            payload.put("deadlineRevision", event.reminder().request().deadlineRevision())
+                    .put("offsetHours", event.reminder().offsetHours())
+                    .put("scheduledAt", event.reminder().scheduledAt().toString());
+        }
+        store.record(SOURCE, event.id(), new EventNotificationStore.Event(event.id(), event.type().name(),
+                event.occurredAt(), mapper.writeValueAsString(payload)), null);
+    }
+
+    Event readStored(EventNotificationStore.Event event) {
+        var payload = mapper.readTree(event.payload());
+        var type = Type.valueOf(event.type());
+        var aggregate = uuid(text(payload, "aggregateId"));
+        var user = type.role == Role.ADMIN ? null : uuid(text(payload, "userId"));
+        var deadline = optionalText(payload, "deadline");
+        var reminder = type == Type.AssignmentDeadlineReminder
+                ? new Reminder(new ReminderRequest(aggregate, user, longAtLeast(payload, "deadlineRevision", 1)),
+                    nonNegativeInt(payload, "offsetHours"), timestamp(payload, "scheduledAt")) : null;
+        return new Event(event.id(), type, event.occurredAt(), aggregate, longAtLeast(payload, "aggregateSequence", 1),
+                new Recipient(type.role, user), optionalText(payload, "title"), deadline == null ? null : instant(deadline), reminder);
+    }
 
     Decoded decode(String topic, int partition, long offset, byte[] key, byte[] payload) {
         UUID id = recordId(topic, partition, offset);

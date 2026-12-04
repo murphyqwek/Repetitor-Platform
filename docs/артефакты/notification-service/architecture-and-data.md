@@ -14,7 +14,7 @@ flowchart TD
 
 Java 17 и Spring Boot в `services/notification-service` по структуре соседних сервисов. Java владеет привязками, настройками, потреблением Kafka, заданиями доставки и шаблонами. Python в `services/notification-telegram-bot` получает обновления Telegram и выполняет Telegram API. Бот обращается к Java за подтверждением кода. Java обращается к боту за отправкой. Python работает без собственной БД, без доступа к PostgreSQL Notification и без Kafka-клиента. Подробности в [telegram-bot.md](telegram-bot.md).
 
-В локальном Compose работают `notification`, `notification-postgres` и `notification-telegram-bot`. База имеет отдельного пользователя и том. Одноразовый `notification-education-topic` создаёт топик в существующем Kafka broker при включённой подписке Education. Пользовательский HTTP идёт через маршруты Next.js. Внутренние API Java и Python остаются в сети Compose.
+В локальном Compose работают `notification`, `notification-postgres` и `notification-telegram-bot`. База имеет отдельного пользователя и том. Одноразовый `notification-topics` создаёт топики в существующем Kafka broker для включённых подписок Education и Assignment. Пользовательский HTTP идёт через маршруты Next.js. Внутренние API Java и Python остаются в сети Compose.
 
 Identity остаётся источником пользователей, ролей и блокировок. Пользовательские маршруты проверяют JWT Identity. Межсервисные маршруты используют короткоживущие service JWT с отдельными ключами, audience и scope для каждой пары сервисов. Адаптеры и ссылки на файлы ветки описаны в [rest-api.md](rest-api.md).
 

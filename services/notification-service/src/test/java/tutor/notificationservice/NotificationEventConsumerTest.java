@@ -1,7 +1,6 @@
 package tutor.notificationservice;
 
 import java.time.Duration;
-import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import org.apache.kafka.clients.consumer.Consumer;
@@ -11,35 +10,34 @@ import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.common.TopicPartition;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessResourceFailureException;
-import tools.jackson.databind.ObjectMapper;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-class EducationEventConsumerTest {
-    private final EducationEventsSettings settings = new EducationEventsSettings("http://education", "", "kafka:29092",
-            "education.schedule.v1", "notification-education-v1", "latest", ZoneId.of("Europe/Moscow"));
-    private final EducationScheduleEvents events = new EducationScheduleEvents(new ObjectMapper());
-    private final EducationNotificationStore store = mock(EducationNotificationStore.class);
-    private final EducationEventConsumer listener = new EducationEventConsumer(settings, events, store);
-    private final TopicPartition partition = new TopicPartition(settings.topic(), 0);
+class NotificationEventConsumerTest {
+    private static final String TOPIC = "education.schedule.v1";
+    @SuppressWarnings("unchecked")
+    private final java.util.function.Consumer<ConsumerRecord<byte[], byte[]>> recorder = mock(java.util.function.Consumer.class);
+    private final NotificationEventConsumer listener = new NotificationEventConsumer("kafka:29092", TOPIC,
+            "notification-education-v1", "latest", recorder);
+    private final TopicPartition partition = new TopicPartition(TOPIC, 0);
     private final Map<TopicPartition, OffsetAndMetadata> offsets = Map.of(partition, new OffsetAndMetadata(8));
 
     @Test
-    void acknowledgesOnlyAfterRecordingTheDiagnostic() {
+    void acknowledgesOnlyAfterRecording() {
         var client = clientWithInvalidRecord();
         listener.consumeOnce(client);
 
-        var order = inOrder(store, client);
-        order.verify(store).record(events.decode(settings.topic(), 0, 7, null, null));
+        var order = inOrder(recorder, client);
+        order.verify(recorder).accept(any());
         order.verify(client).commitSync(eq(offsets), any(Duration.class));
     }
 
     @Test
     void keepsKafkaOffsetWhenInboxWriteFails() {
         var client = clientWithInvalidRecord();
-        doThrow(new DataAccessResourceFailureException("test")).when(store).record(any());
+        doThrow(new DataAccessResourceFailureException("test")).when(recorder).accept(any());
 
         assertThrows(DataAccessResourceFailureException.class, () -> listener.consumeOnce(client));
         verify(client, never()).commitSync(anyMap(), any(Duration.class));
@@ -48,7 +46,7 @@ class EducationEventConsumerTest {
     @SuppressWarnings("unchecked")
     private Consumer<byte[], byte[]> clientWithInvalidRecord() {
         Consumer<byte[], byte[]> client = mock(Consumer.class);
-        var record = new ConsumerRecord<byte[], byte[]>(settings.topic(), 0, 7, null, null);
+        var record = new ConsumerRecord<byte[], byte[]>(TOPIC, 0, 7, null, null);
         var batch = new ConsumerRecords<>(Map.of(partition, List.of(record)), offsets);
         when(client.poll(any(Duration.class))).thenReturn(batch);
         return client;

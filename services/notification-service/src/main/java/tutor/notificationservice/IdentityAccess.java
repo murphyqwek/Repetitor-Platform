@@ -38,9 +38,10 @@ class IdentityAccess {
     }
 
     record IdentityStatus(UUID id, Boolean blocked) {}
-    private record StudentStatus(UUID id, Boolean blocked, List<String> roles) {}
-    private record BatchStatus(List<StudentStatus> users, Set<UUID> missingUserIds) {}
+    private record UserStatus(UUID id, Boolean blocked, List<String> roles) {}
+    private record BatchStatus(List<UserStatus> users, Set<UUID> missingUserIds) {}
     private record BatchRequest(Set<UUID> userIds) {}
+    record AdministratorPage(List<UUID> userIds, UUID nextCursor) {}
 
     void requireActive(UUID userId) {
         if (encoder == null) {
@@ -49,7 +50,7 @@ class IdentityAccess {
         IdentityStatus status;
         try {
             status = client.get().uri("/internal/v1/notifications/identity/users/{id}", userId)
-                    .headers(headers -> headers.setBearerAuth(accessToken()))
+                    .headers(headers -> headers.setBearerAuth(accessToken("users:read")))
                     .retrieve().body(IdentityStatus.class);
         } catch (RestClientResponseException ex) {
             if (ex.getStatusCode().value() == 404) {
@@ -68,12 +69,16 @@ class IdentityAccess {
     }
 
     Set<UUID> activeStudents(Set<UUID> ids) {
+        return activeUsers(ids, "STUDENT");
+    }
+
+    Set<UUID> activeUsers(Set<UUID> ids, String role) {
         if (ids.isEmpty()) return Set.of();
         if (encoder == null) throw NotificationProblem.unavailable();
         BatchStatus response;
         try {
             response = client.post().uri("/internal/v1/users/batch")
-                    .headers(headers -> headers.setBearerAuth(accessToken()))
+                    .headers(headers -> headers.setBearerAuth(accessToken("users:read")))
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(new BatchRequest(ids)).retrieve().body(BatchStatus.class);
         } catch (RestClientException ex) {
@@ -88,18 +93,41 @@ class IdentityAccess {
         for (var user : response.users()) {
             if (user == null || user.id() == null || !ids.contains(user.id()) || !accountedFor.add(user.id())
                     || user.roles() == null || user.blocked() == null) throw NotificationProblem.unavailable();
-            if (!user.blocked() && user.roles().contains("STUDENT")) active.add(user.id());
+            if (!user.blocked() && user.roles().contains(role)) active.add(user.id());
         }
         if (accountedFor.size() != ids.size()) throw NotificationProblem.unavailable();
         return active;
     }
 
-    private String accessToken() {
+    AdministratorPage activeAdministrators(UUID after) {
+        if (encoder == null) throw NotificationProblem.unavailable();
+        AdministratorPage page;
+        try {
+            page = client.get().uri(uri -> {
+                        uri.path("/internal/v1/notifications/identity/active-admins");
+                        if (after != null) uri.queryParam("after", after);
+                        return uri.build();
+                    })
+                    .headers(headers -> headers.setBearerAuth(accessToken("notification:admins:read")))
+                    .retrieve().body(AdministratorPage.class);
+        } catch (RestClientException ex) {
+            throw NotificationProblem.unavailable();
+        }
+        if (page == null || page.userIds() == null || page.userIds().size() > 100
+                || page.userIds().stream().anyMatch(id -> id == null)
+                || (page.nextCursor() != null && (page.userIds().size() != 100
+                || !page.nextCursor().equals(page.userIds().get(99))))) {
+            throw NotificationProblem.unavailable();
+        }
+        return page;
+    }
+
+    private String accessToken(String scope) {
         var now = clock.instant();
         var claims = JwtClaimsSet.builder()
                 .issuer("rp-notification").subject("notification-service").audience(List.of("identity-service"))
                 .issuedAt(now).expiresAt(now.plusSeconds(60))
-                .claim("tokenType", "SERVICE").claim("scope", List.of("users:read")).build();
+                .claim("tokenType", "SERVICE").claim("scope", List.of(scope)).build();
         return encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims))
                 .getTokenValue();
     }

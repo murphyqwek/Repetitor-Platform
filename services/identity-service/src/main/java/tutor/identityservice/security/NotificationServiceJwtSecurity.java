@@ -36,6 +36,8 @@ class NotificationServiceJwtSecurity {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.GET, "/internal/v1/notifications/identity/users/{id}")
                         .hasAuthority("SCOPE_users:read")
+                        .requestMatchers(HttpMethod.GET, "/internal/v1/notifications/identity/active-admins")
+                        .hasAuthority("SCOPE_notification:admins:read")
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth -> oauth.bearerTokenResolver(new DefaultBearerTokenResolver())
                         .jwt(jwt -> jwt.decoder(decoder(key)).jwtAuthenticationConverter(new JwtAuthenticationConverter())))

@@ -51,7 +51,7 @@ NOTIFICATION_EDUCATION_SIGNING_KEY=<отдельный-ключ-обмена-с-
 | `NOTIFICATION_IDENTITY_SIGNING_KEY`, `NOTIFICATION_EDUCATION_SIGNING_KEY` | Java и соответствующий API Identity/Education | Подпись токена для запросов получателей и состояния пользователя |
 | `NOTIFICATION_CHALLENGE_HMAC_KEY`, `NOTIFICATION_EMAIL_TOKEN_ENCRYPTION_KEY` | Java | Два отдельных Base64 ключа для дайджестов и шифрования временного email-токена |
 | `NOTIFICATION_DB_USER`, `NOTIFICATION_DB_PASSWORD` | Java и отдельная база Notification | Реквизиты локальной БД |
-| `NOTIFICATION_ASSIGNMENT_SIGNING_KEY` | Java и Assignment | Добавить вместе с реальным этапом интеграции Assignment |
+| `NOTIFICATION_ASSIGNMENT_SIGNING_KEY` | Java и будущий API Assignment | Отдельный Base64 ключ HS256 для проверки актуальности напоминаний |
 
 Внутренние 32-байтные ключи генерируй отдельно друг от друга командой `openssl rand -base64 32`. Это локальные реквизиты проекта. Внешние ключи приходят из BotFather и Brevo. Compose должен явно передавать каждой службе только используемые ей переменные. В `.env.example` и документах оставить пустые значения или примеры. Для развёрнутого окружения задать те же имена в хранилище секретов или приватных переменных окружения. Если значение попало в Git или лог, перевыпустить его у провайдера и обновить контейнеры.
 
@@ -92,7 +92,18 @@ Compose создаёт топик расписания перед стартом
 
 ## События Assignment
 
-Оставь `NOTIFICATION_ASSIGNMENT_ENABLED=false`. Разбор Kafka v1 проверяется на контрактных примерах. Для включения отправки нужны Kafka-публикатор Assignment, проверка актуальности напоминаний и список активных администраторов из Identity. Если выставить `true` в текущей версии, Notification выведет предупреждение и продолжит обрабатывать Education, когда подписка Education включена.
+Для обычного запуска до появления публикатора и API проверки напоминаний оставь `NOTIFICATION_ASSIGNMENT_ENABLED=false`. В изолированном стенде подписку можно включить с событиями из контрактных примеров, режимом `fake` у каналов и подменой API напоминаний. Identity предоставляет список активных администраторов по тому же ключу межсервисного обмена, который используется для проверки пользователей. Маршрут списка требует отдельный scope `notification:admins:read`.
+
+| Переменная | Значение по умолчанию | Назначение |
+|---|---|---|
+| `NOTIFICATION_ASSIGNMENT_ENABLED` | `false` | Включает consumer и обработку очереди событий Assignment |
+| `NOTIFICATION_ASSIGNMENT_SIGNING_KEY` | пусто | Обязательный при включённой подписке 32-байтный ключ в Base64 |
+| `NOTIFICATION_ASSIGNMENT_URL` | `http://assignment:8080` в Compose | Адрес API проверки напоминаний |
+| `ASSIGNMENT_EVENTS_TOPIC` | `assignment.events.v1` | Топик событий Assignment |
+| `NOTIFICATION_ASSIGNMENT_GROUP_ID` | `notification-assignment-v1` | Отдельная группа consumer |
+| `NOTIFICATION_ASSIGNMENT_OFFSET_RESET` | `latest` | Начальная позиция новой группы. Для воспроизведения тестовых событий можно задать `earliest` |
+
+Compose создаёт топик при включённой подписке. Временная недоступность API проверки откладывает напоминание в пределах его срока действия. Другие события Assignment используют актуальные роли и блокировки из Identity.
 
 ## Ручная проверка
 

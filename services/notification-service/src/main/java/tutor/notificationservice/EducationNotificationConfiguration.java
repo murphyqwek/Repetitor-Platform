@@ -18,15 +18,17 @@ class EducationNotificationConfiguration {
     }
 
     @Bean
-    EducationEventConsumer educationEventConsumer(EducationEventsSettings settings, EducationScheduleEvents events,
-                                                 EducationNotificationStore store) {
-        return new EducationEventConsumer(settings, events, store);
+    NotificationEventConsumer educationEventConsumer(EducationEventsSettings settings, EducationScheduleEvents events,
+                                                      EventNotificationStore store) {
+        return new NotificationEventConsumer(settings.bootstrapServers(), settings.topic(), settings.groupId(),
+                settings.offsetReset(), record -> events.record(store,
+                events.decode(record.topic(), record.partition(), record.offset(), record.key(), record.value())));
     }
 
     @Bean
-    EducationNotificationWorker educationNotificationWorker(EducationNotificationStore store,
-            EducationScheduleAccess education, IdentityAccess identity, EmailDelivery email, TelegramDelivery telegram,
+    EducationNotificationWorker educationNotificationWorker(EventNotificationStore store,
+            EducationScheduleEvents events, EducationScheduleAccess education, IdentityAccess identity, EventDelivery delivery,
             EducationEventsSettings settings, EmailSettings emailSettings) {
-        return new EducationNotificationWorker(store, education, identity, email, telegram, settings, emailSettings);
+        return new EducationNotificationWorker(store, events, education, identity, delivery, settings, emailSettings);
     }
 }

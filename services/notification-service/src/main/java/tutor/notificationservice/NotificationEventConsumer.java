@@ -9,6 +9,7 @@ import java.util.Set;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRebalanceListener;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.common.TopicPartition;
@@ -18,30 +19,35 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.SmartLifecycle;
 
-class EducationEventConsumer implements SmartLifecycle {
-    private static final Logger LOG = LoggerFactory.getLogger(EducationEventConsumer.class);
+class NotificationEventConsumer implements SmartLifecycle {
+    private static final Logger LOG = LoggerFactory.getLogger(NotificationEventConsumer.class);
     private static final Duration IO_TIMEOUT = Duration.ofSeconds(5);
-    private final EducationEventsSettings settings;
-    private final EducationScheduleEvents events;
-    private final EducationNotificationStore store;
+    private final String bootstrapServers;
+    private final String topic;
+    private final String groupId;
+    private final String offsetReset;
+    private final java.util.function.Consumer<ConsumerRecord<byte[], byte[]>> recordEvent;
     private volatile boolean running;
     private volatile Consumer<byte[], byte[]> consumer;
     private Thread thread;
 
-    EducationEventConsumer(EducationEventsSettings settings, EducationScheduleEvents events, EducationNotificationStore store) {
-        this.settings = settings;
-        this.events = events;
-        this.store = store;
+    NotificationEventConsumer(String bootstrapServers, String topic, String groupId, String offsetReset,
+                              java.util.function.Consumer<ConsumerRecord<byte[], byte[]>> recordEvent) {
+        this.bootstrapServers = bootstrapServers;
+        this.topic = topic;
+        this.groupId = groupId;
+        this.offsetReset = offsetReset;
+        this.recordEvent = recordEvent;
     }
 
     private Consumer<byte[], byte[]> createConsumer() {
         return new KafkaConsumer<>(Map.of(
-                ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, settings.bootstrapServers(),
-                ConsumerConfig.GROUP_ID_CONFIG, settings.groupId(),
+                ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers,
+                ConsumerConfig.GROUP_ID_CONFIG, groupId,
                 ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, ByteArrayDeserializer.class,
                 ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, ByteArrayDeserializer.class,
                 ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false,
-                ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, settings.offsetReset(),
+                ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, offsetReset,
                 ConsumerConfig.ALLOW_AUTO_CREATE_TOPICS_CONFIG, false,
                 ConsumerConfig.MAX_POLL_RECORDS_CONFIG, 50));
     }
@@ -49,7 +55,7 @@ class EducationEventConsumer implements SmartLifecycle {
     @Override public synchronized void start() {
         if (running) return;
         running = true;
-        thread = new Thread(this::run, "notification-education-kafka");
+        thread = new Thread(this::run, "notification-kafka-" + groupId);
         thread.setDaemon(true);
         thread.start();
     }
@@ -86,9 +92,9 @@ class EducationEventConsumer implements SmartLifecycle {
                     current.close(Duration.ofSeconds(2));
                 }
             } catch (WakeupException ex) {
-                if (running) LOG.warn("Education Kafka consumer woke up unexpectedly");
+                if (running) LOG.warn("Kafka consumer woke up unexpectedly topic={}", topic);
             } catch (RuntimeException ex) {
-                if (running) LOG.warn("Education Kafka ingestion interrupted errorType={}", ex.getClass().getSimpleName());
+                if (running) LOG.warn("Kafka ingestion interrupted topic={} errorType={}", topic, ex.getClass().getSimpleName());
             }
             if (running) {
                 try {
@@ -102,7 +108,7 @@ class EducationEventConsumer implements SmartLifecycle {
     }
 
     void subscribe(Consumer<byte[], byte[]> current) {
-        current.subscribe(List.of(settings.topic()), new ConsumerRebalanceListener() {
+        current.subscribe(List.of(topic), new ConsumerRebalanceListener() {
             @Override public void onPartitionsRevoked(Collection<TopicPartition> partitions) {}
 
             @Override public void onPartitionsAssigned(Collection<TopicPartition> partitions) {
@@ -124,7 +130,7 @@ class EducationEventConsumer implements SmartLifecycle {
         var batch = current.poll(Duration.ofMillis(500));
         if (batch.isEmpty()) return;
         for (var record : batch) {
-            store.record(events.decode(record.topic(), record.partition(), record.offset(), record.key(), record.value()));
+            recordEvent.accept(record);
         }
         current.commitSync(batch.nextOffsets(), IO_TIMEOUT);
     }
