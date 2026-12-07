@@ -2,6 +2,7 @@ package tutor.assignmentservice.imports;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
@@ -15,7 +16,10 @@ final class ImportDtos {
 
     record Source(int id, String code, String name, boolean enabled) {}
     record Enable(@NotNull Boolean enabled) {}
-    record ConfigData(@NotNull @Size(min = 1, max = 100) List<@NotNull JsonNode> tasks) {}
+    record ConfigData(@Size(max = 100) List<@NotNull JsonNode> tasks,
+                      @Size(max = 16) @Pattern(regexp = Math100Imports.TOPIC_CODE) String math100Topic) {
+        ConfigData(List<JsonNode> tasks) { this(tasks, null); }
+    }
     record ConfigInput(@NotNull @Positive Integer sourceId, @NotNull @Positive Integer subjectId,
                        @NotBlank @Size(max = 120) String name,
                        @NotNull @jakarta.validation.Valid ConfigData config, @Size(max = 120) String cronExpression,

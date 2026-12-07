@@ -39,13 +39,14 @@ class ImportConfigs {
 
     @Transactional(readOnly = true)
     public List<ImportDtos.Source> sources() {
-        return sources.findAllByOrderById().stream().filter(row -> !"DEMO".equals(row.code))
+        return sources.findAllByOrderById().stream().filter(row -> !"DEMO".equals(row.code) && !"FIPI".equals(row.code))
                 .map(ImportConfigs::sourceView).toList();
     }
 
     @Transactional
     public ImportDtos.Source toggle(int id, boolean enabled) {
         var row = lockSource(id);
+        if (enabled && "FIPI".equals(row.code)) throw conflict("IMPORT_SOURCE_DISABLED", "FIPI import is paused");
         row.enabled = enabled;
         return sourceView(row);
     }
@@ -68,12 +69,12 @@ class ImportConfigs {
 
     @Transactional
     public ImportDtos.Config create(ImportDtos.ConfigInput input) {
-        lockSource(input.sourceId());
+        var source = lockSource(input.sourceId());
         var row = new ImportConfig();
         row.id = UUID.randomUUID();
         row.sourceId = input.sourceId();
         row.createdAt = now();
-        revise(row, input);
+        revise(row, input, source.code);
         return configView(configs.save(row));
     }
 
@@ -81,7 +82,7 @@ class ImportConfigs {
     public ImportDtos.Config update(UUID id, ImportDtos.ConfigInput input) {
         var row = lockConfig(id);
         if (row.sourceId != input.sourceId()) throw bad("Import source cannot change");
-        revise(row, input);
+        revise(row, input, sources.findById(row.sourceId).orElseThrow().code);
         return configView(row);
     }
 
@@ -106,22 +107,9 @@ class ImportConfigs {
         return configs.findByIdAndDeletedAtIsNull(id).orElseThrow(ImportConfigs::missing);
     }
 
-    private void revise(ImportConfig row, ImportDtos.ConfigInput input) {
+    private void revise(ImportConfig row, ImportDtos.ConfigInput input, String sourceCode) {
         if (input.subjectId() > Short.MAX_VALUE || !sources.subjectExists(input.subjectId())) throw bad("Unknown subject");
-        var tasks = input.config().tasks().stream().map(node -> {
-            if (node instanceof ObjectNode item && item.path("task") instanceof ObjectNode task) {
-                var previous = task.get("subjectId");
-                if (previous != null && (!previous.isIntegralNumber() || previous.asInt() != input.subjectId())) {
-                    throw bad("Task subject differs from the selected subject");
-                }
-                var copy = item.deepCopy();
-                ((ObjectNode) copy.get("task")).put("subjectId", input.subjectId());
-                return copy;
-            }
-            return node;
-        }).toList();
-        String payload = json.writeValueAsString(tasks);
-        if (payload.length() > MAX_PAYLOAD_LENGTH) throw bad("Import data exceeds the size limit");
+        String payload = configPayload(sourceCode, input);
         String cron = input.cronExpression() == null || input.cronExpression().isBlank()
                 ? null : input.cronExpression().strip();
         if (input.enabled() && cron == null) throw bad("An enabled schedule requires a cron expression");
@@ -137,6 +125,33 @@ class ImportConfigs {
         row.updatedAt = now;
     }
 
+    private String configPayload(String sourceCode, ImportDtos.ConfigInput input) {
+        if ("FIPI".equals(sourceCode)) throw conflict("IMPORT_SOURCE_DISABLED", "FIPI import is paused");
+        var settings = input.config();
+        if (Math100Imports.CODE.equals(sourceCode)) {
+            if (input.subjectId() != Math100Imports.SUBJECT || (settings.tasks() != null && !settings.tasks().isEmpty()))
+                throw bad("Math100 imports mathematics directly from its catalogue");
+            return json.createObjectNode().put("math100Topic", settings.math100Topic()).toString();
+        }
+        if (settings.math100Topic() != null || settings.tasks() == null || settings.tasks().isEmpty())
+            throw bad("Provide a non-empty task list for this source");
+        var tasks = settings.tasks().stream().map(node -> {
+            if (node instanceof ObjectNode item && item.path("task") instanceof ObjectNode task) {
+                var previous = task.get("subjectId");
+                if (previous != null && (!previous.isIntegralNumber() || previous.asInt() != input.subjectId())) {
+                    throw bad("Task subject differs from the selected subject");
+                }
+                var copy = item.deepCopy();
+                ((ObjectNode) copy.get("task")).put("subjectId", input.subjectId());
+                return copy;
+            }
+            return node;
+        }).toList();
+        String payload = json.writeValueAsString(tasks);
+        if (payload.length() > MAX_PAYLOAD_LENGTH) throw bad("Import data exceeds the size limit");
+        return payload;
+    }
+
     static Instant nextRun(String cron, Instant now) {
         try {
             var next = CronExpression.parse(cron).next(now.atOffset(ZoneOffset.UTC));
@@ -150,8 +165,12 @@ class ImportConfigs {
     private Instant now() { return clock.instant().truncatedTo(ChronoUnit.MICROS); }
 
     private ImportDtos.Config configView(ImportConfig row) {
-        var tasks = json.readTree(row.payload).valueStream().toList();
-        return new ImportDtos.Config(row.id, row.sourceId, row.subjectId, row.name, new ImportDtos.ConfigData(tasks),
+        var payload = json.readTree(row.payload);
+        var topic = payload.path("math100Topic");
+        var config = payload.isArray()
+                ? new ImportDtos.ConfigData(payload.valueStream().toList())
+                : new ImportDtos.ConfigData(null, topic.isString() ? topic.asString() : null);
+        return new ImportDtos.Config(row.id, row.sourceId, row.subjectId, row.name, config,
                 row.cronExpression, row.enabled, row.nextRunAt, row.createdAt, row.updatedAt);
     }
 

@@ -635,6 +635,29 @@ class AssignmentInfrastructureTest {
                 .path("statement").asString()).isEqualTo("Import test");
     }
 
+    @Test
+    void legacyMath100JsonReusesTheMath100IdentityOnRepeatedImports() throws Exception {
+        UUID admin = UUID.randomUUID();
+        int fileSource = db.queryForObject("select id from import_source where code = 'FILE'", Integer.class);
+        int math100Source = db.queryForObject("select id from import_source where code = 'MATH100'", Integer.class);
+        String key = "math100:algebra10-11:99_99:" + Integer.toUnsignedString(admin.hashCode());
+        var task = numberTask("**Тема:** Алгебра\n\nВычислите 2 + 3.\n\n"
+                + "[Источник Math100](https://math100.ru/algebra10-11_99_99/)");
+        var config = Map.of("sourceId", fileSource, "subjectId", 1, "name", "Math100 JSON", "enabled", false,
+                "config", Map.of("tasks", List.of(Map.of("externalKey", key, "task", task))));
+        var created = bankApi("POST", "/import-configs", admin, "ADMIN", config, 201);
+        String runPath = "/import-configs/" + created.path("id").asString() + "/run";
+
+        var first = waitForImport(importCommand(runPath, admin, UUID.randomUUID().toString()), admin);
+        var replay = waitForImport(importCommand(runPath, admin, UUID.randomUUID().toString()), admin);
+        assertThat(first.path("createdCount").asInt()).isOne();
+        assertThat(replay.path("skippedCount").asInt()).isOne();
+        assertThat(db.queryForObject("select source_id from task where external_key=?", Integer.class, key)).isEqualTo(math100Source);
+        assertThat(db.queryForObject("""
+                select v.statement from task t join task_version v on v.id=t.current_version_id where t.external_key=?
+                """, String.class, key)).isEqualTo("Вычислите 2 + 3.");
+    }
+
     private String importCommand(String path, UUID admin, String key) throws Exception {
         identity.respond(200, user(false, true, "ADMIN").replace(TestJwt.USER.toString(), admin.toString()));
         var input = HttpRequest.newBuilder(URI.create(baseUrl() + "/api/v1" + path))

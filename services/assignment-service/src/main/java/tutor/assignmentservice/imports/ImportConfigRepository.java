@@ -16,6 +16,7 @@ interface ImportConfigRepository extends JpaRepository<ImportConfig, UUID> {
 
     @Query("""
             select c from ImportConfig c where c.deletedAt is null
+              and c.sourceId not in (select s.id from ImportSource s where s.code = 'FIPI')
               and (:sourceId is null or c.sourceId = :sourceId)
               and (:enabled is null or c.enabled = :enabled)
               and (c.createdAt < :time or c.createdAt = :time and c.id < :id)

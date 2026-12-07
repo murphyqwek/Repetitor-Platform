@@ -12,36 +12,33 @@ type ConfigSummary = {
   id: string; sourceId: number; subjectId: number | null; name: string;
   cronExpression: string | null; enabled: boolean; nextRunAt: string | null;
 };
-type Config = ConfigSummary & { config: { tasks: unknown[] } };
+type Config = ConfigSummary & { config: { tasks: unknown[] | null; math100Topic?: string | null } };
 type Job = {
   id: string; configId: string; sourceId: number; status: keyof typeof statuses; createdAt: string;
   processedCount: number; createdCount: number; updatedCount: number; skippedCount: number; failedCount: number;
   errorCode: string | null;
 };
 type ImportError = { id: number; externalKey: string | null; errorCode: string; message: string };
-type Resource = { title: string; url: string };
 
 const statuses = {
   PENDING: 'В очереди', PROCESSING: 'В работе', COMPLETED: 'Готово',
   COMPLETED_WITH_ERRORS: 'Готово с ошибками', FAILED: 'Сбой',
 };
 const date = new Intl.DateTimeFormat('ru', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Moscow' });
-const fipiPage = 'https://fipi.ru/ege/otkrytyy-bank-zadaniy-ege/otkrytyye-varianty-kim-ege';
 export function TaskImports({ subjects }: { subjects: Subject[] }) {
   const sources = useAssignment<{ items: Source[] }>('/import-sources');
   const configs = useCursorPage<ConfigSummary>(assignmentPath('/import-configs'));
   const jobs = useCursorPage<Job>(assignmentPath('/import-jobs'));
-  const [editing, setEditing] = useState<Config | 'new'>();
+  const [editing, setEditing] = useState<Config | 'new' | 'math100'>();
   const [subjectId, setSubjectId] = useState(0);
   const [larin, setLarin] = useState(false);
   const [removing, setRemoving] = useState<ConfigSummary>();
   const [selected, setSelected] = useState<Job>();
-  const [resources, setResources] = useState<Resource[]>();
   const action = useAction();
-  const catalog = useAction();
   const keys = useRef(new Map<string, string>());
   const list = sources.data?.items ?? [];
   const larinEnabled = list.some(source => source.code === 'LARIN' && source.enabled);
+  const math100Source = list.find(source => source.code === 'MATH100');
   const polling = jobs.data?.items.some(job => job.status === 'PENDING' || job.status === 'PROCESSING')
     || configs.data?.items.some(config => config.enabled);
   const reloadJobs = jobs.reload;
@@ -77,6 +74,8 @@ export function TaskImports({ subjects }: { subjects: Subject[] }) {
             onClick={() => setLarin(true)}>Импортировать вариант Ларина</button>
           <button className="edu-button" disabled={!subjectId || !list.length}
             onClick={() => setEditing('new')}>Загрузить задачи из JSON</button>
+          <button className="edu-button" disabled={subjectId !== 1 || !math100Source?.enabled}
+            onClick={() => setEditing('math100')}>Настроить импорт Math100</button>
         </div>
         {subjectId !== 0 && subjectId !== 1 && <p className="edu-muted">Варианты Ларина доступны по математике.</p>}
       </div>
@@ -91,18 +90,6 @@ export function TaskImports({ subjects }: { subjects: Subject[] }) {
         })}>{source.enabled ? 'Выключить' : 'Включить'}</button>
       </div>)}
     </details>}
-    <details className="edu-panel edu-disclosure">
-      <summary>Открытые материалы ФИПИ</summary>
-      <div className="edu-section-bar"><h2>Открытые варианты ФИПИ</h2>
-        <button className="edu-button" disabled={catalog.busy} onClick={() => void catalog.run(async () =>
-          setResources(await assignment<Resource[]>('/import-sources/fipi/catalog')))}>Загрузить ссылки</button>
-      </div>
-      <Feedback message={catalog.error} />
-      {resources && <ul className="edu-access-list">{resources.map(resource => <li key={resource.url}>
-        <a className="text-link" href={resource.url} target="_blank" rel="noreferrer">{resource.title}</a>
-      </li>)}</ul>}
-      <a className="text-link" href={fipiPage} target="_blank" rel="noreferrer">Каталог на сайте ФИПИ</a>
-    </details>
     <section className="edu-panel">
       <div className="edu-section-bar"><h2>Наборы задач</h2></div>
       {configs.data?.items.length === 0 && <p className="edu-muted">Наборов пока нет</p>}
@@ -125,7 +112,7 @@ export function TaskImports({ subjects }: { subjects: Subject[] }) {
       {jobs.loading && <Loading />}
       {jobs.data?.items.length === 0 && <p className="edu-muted">Запусков пока нет</p>}
       {jobs.data?.items.map(job => <div className="edu-row" key={job.id}>
-        <div className="edu-grow"><strong>{statuses[job.status]} · {list.find(source => source.id === job.sourceId)?.name}</strong>
+        <div className="edu-grow"><strong>{[statuses[job.status], list.find(source => source.id === job.sourceId)?.name].filter(Boolean).join(' · ')}</strong>
           <small>{date.format(new Date(job.createdAt))} · Создано {job.createdCount} · Обновлено {job.updatedCount}
             {' · '}Пропущено {job.skippedCount} · Ошибок {job.failedCount}</small></div>
         {(job.failedCount > 0 || job.errorCode) && <button className="edu-button" onClick={() => setSelected(job)}>Ошибки</button>}
@@ -140,8 +127,8 @@ export function TaskImports({ subjects }: { subjects: Subject[] }) {
       configs.reset();
       jobs.reset();
     }} />}
-    {editing && <ConfigEditor config={editing === 'new' ? undefined : editing} sources={list} subjects={subjects}
-      initialSubject={subjectId}
+    {editing && <ConfigEditor config={typeof editing === 'object' ? editing : undefined} sources={list} subjects={subjects}
+      initialSubject={subjectId} initialSource={editing === 'math100' ? math100Source?.id : undefined}
       close={() => setEditing(undefined)} saved={() => { setEditing(undefined); configs.reset(); }} />}
     {removing && <Modal title="Удалить набор?" close={() => setRemoving(undefined)}>
       <p>{removing.name}</p><Feedback message={action.error} />
@@ -160,27 +147,36 @@ export function TaskImports({ subjects }: { subjects: Subject[] }) {
   </>;
 }
 
-function ConfigEditor({ config, sources, subjects, initialSubject, close, saved }: {
-  config?: Config; sources: Source[]; subjects: Subject[]; initialSubject: number; close: () => void; saved: () => void;
+function ConfigEditor({ config, sources, subjects, initialSubject, initialSource, close, saved }: {
+  config?: Config; sources: Source[]; subjects: Subject[]; initialSubject: number; initialSource?: number;
+  close: () => void; saved: () => void;
 }) {
   const action = useAction();
-  const allowed = sources.filter(source => source.code !== 'LARIN' || source.id === config?.sourceId);
-  const [sourceId, setSourceId] = useState(config?.sourceId || allowed.find(source => source.code === 'FILE')?.id || allowed[0]?.id || 0);
+  const fixedSource = config?.sourceId ?? initialSource;
+  const allowed = sources.filter(source => fixedSource ? source.id === fixedSource : !['LARIN', 'MATH100'].includes(source.code));
+  const [sourceId, setSourceId] = useState(fixedSource || allowed.find(source => source.code === 'FILE')?.id || allowed[0]?.id || 0);
+  const math100 = allowed.some(source => source.id === sourceId && source.code === 'MATH100');
   const [subjectId, setSubjectId] = useState(config?.subjectId ?? initialSubject);
-  const [name, setName] = useState(config?.name || '');
-  const [content, setContent] = useState(config ? JSON.stringify(config.config.tasks, null, 2) : '');
+  const [name, setName] = useState(config?.name || (math100 ? 'Math100' : ''));
+  const [content, setContent] = useState(config?.config.tasks ? JSON.stringify(config.config.tasks, null, 2) : '');
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     void action.run(async () => {
-      let tasks: unknown;
-      try { tasks = JSON.parse(content); }
-      catch { throw new Error('Проверьте синтаксис JSON.'); }
-      if (!Array.isArray(tasks) || !tasks.length || tasks.length > 100)
-        throw new Error('Нужен JSON-массив от 1 до 100 задач.');
+      let payload: Config['config'];
+      if (math100) {
+        payload = { tasks: null, math100Topic: String(form.get('math100Topic') || '').trim() || null };
+      } else {
+        let tasks: unknown;
+        try { tasks = JSON.parse(content); }
+        catch { throw new Error('Проверьте синтаксис JSON.'); }
+        if (!Array.isArray(tasks) || !tasks.length || tasks.length > 100)
+          throw new Error('Нужен JSON-массив от 1 до 100 задач.');
+        payload = { tasks };
+      }
       await assignment(config ? `/import-configs/${config.id}` : '/import-configs', config ? 'PUT' : 'POST',
-        { sourceId, subjectId, name, config: { tasks }, cronExpression: String(form.get('cron') || '').trim() || null,
+        { sourceId, subjectId, name, config: payload, cronExpression: String(form.get('cron') || '').trim() || null,
           enabled: form.has('enabled') });
       saved();
     });
@@ -189,23 +185,28 @@ function ConfigEditor({ config, sources, subjects, initialSubject, close, saved 
   return <Modal title={config ? 'Изменить набор' : 'Новый набор задач'} close={close}>
     <form className="edu-form-stack" onSubmit={submit}>
       <Field label="Название"><input value={name} onChange={event => setName(event.target.value)} required maxLength={120} /></Field>
-      <Field label="Источник"><select value={sourceId} disabled={!!config} onChange={event => setSourceId(Number(event.target.value))}>
+      <Field label="Источник"><select value={sourceId} disabled={!!fixedSource} onChange={event => setSourceId(Number(event.target.value))}>
         {allowed.map(source => <option key={source.id} value={source.id}>{source.name}</option>)}
       </select></Field>
-      <Field label="Предмет"><select value={subjectId || ''} required onChange={event => setSubjectId(Number(event.target.value))}>
+      <Field label="Предмет"><select value={subjectId || ''} required disabled={math100} onChange={event => setSubjectId(Number(event.target.value))}>
         <option value="">Выберите предмет</option>
         {subjects.map(subject => <option key={subject.id} value={subject.id}>{subject.name}</option>)}
       </select></Field>
-      <Field label="Загрузить файл JSON"><input type="file" accept=".json,application/json" onChange={event => {
-        const file = event.target.files?.[0];
-        if (!file) return;
-        void action.run(async () => {
-          if (file.size > 2_000_000) throw new Error('Файл должен быть меньше 2 МБ.');
-          setContent(await file.text());
-        });
-      }} /></Field>
-      <Field label="Задачи в JSON"><textarea value={content} onChange={event => setContent(event.target.value)}
-        rows={8} required maxLength={2_000_000} /></Field>
+      {math100 ? <Field label="Код темы (пусто — все темы)">
+        <input name="math100Topic" placeholder="2_2" pattern="[0-9]+_[0-9]+" maxLength={16}
+          defaultValue={config?.config.math100Topic ?? ''} />
+      </Field> : <>
+        <Field label="Загрузить файл JSON"><input type="file" accept=".json,application/json" onChange={event => {
+          const file = event.target.files?.[0];
+          if (!file) return;
+          void action.run(async () => {
+            if (file.size > 2_000_000) throw new Error('Файл должен быть меньше 2 МБ.');
+            setContent(await file.text());
+          });
+        }} /></Field>
+        <Field label="Задачи в JSON"><textarea value={content} onChange={event => setContent(event.target.value)}
+          rows={8} required maxLength={2_000_000} /></Field>
+      </>}
       <Field label="Расписание cron в UTC"><input name="cron" placeholder="0 0 3 * * MON" maxLength={120}
         defaultValue={config?.cronExpression ?? ''} /></Field>
       <label className="edu-inline"><input type="checkbox" name="enabled" defaultChecked={config?.enabled} />Запускать по расписанию</label>

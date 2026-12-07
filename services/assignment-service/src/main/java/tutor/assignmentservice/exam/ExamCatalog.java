@@ -44,6 +44,14 @@ public class ExamCatalog {
         return new Topic(r.getInt("id"),r.getInt("subject_id"),r.getString("name"),r.getBoolean("is_active"));
     }
 
+    public Map<String, Integer> activeTopicIds(int subject) {
+        return jdbc.query("select id, name from topic where subject_id=? and is_active order by id", rows -> {
+            var ids = new HashMap<String, Integer>();
+            while (rows.next()) ids.putIfAbsent(rows.getString("name").toLowerCase(Locale.ROOT), rows.getInt("id"));
+            return ids;
+        }, subject);
+    }
+
     public Page<Topic> topics(Integer subject, String search, Boolean active, Integer limit, String cursor) {
         String text = search == null ? "" : search.strip();
         String filter = List.of(String.valueOf(subject),text,String.valueOf(active)).toString();

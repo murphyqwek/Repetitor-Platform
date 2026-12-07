@@ -8,6 +8,7 @@ import jakarta.validation.constraints.Size;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import tutor.assignmentservice.bank.BankDtos;
 import tutor.assignmentservice.common.error.ApiException;
 
@@ -26,6 +27,12 @@ class ImportCandidate {
     Task read(JsonNode item) {
         Task candidate;
         try {
+            if (item.path("externalKey").isString() && Math100Imports.ownsKey(item.path("externalKey").asString())
+                    && item.path("task") instanceof ObjectNode task && task.path("statement").isString()) {
+                var copy = (ObjectNode) item.deepCopy();
+                ((ObjectNode) copy.get("task")).put("statement", Math100Imports.cleanLegacyStatement(task.get("statement").asString()));
+                item = copy;
+            }
             candidate = json.treeToValue(item, Task.class);
         } catch (tools.jackson.core.JacksonException ex) {
             throw invalid();

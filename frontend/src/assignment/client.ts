@@ -23,7 +23,7 @@ export type Task = {
   source?: { code: string; externalKey: string } | null;
 };
 export const taskSourceNames: Record<string, string> = {
-  FIPI: 'ФИПИ', RESHUEGE: 'РЕШУ ЕГЭ', LARIN: 'Александр Ларин', FILE: 'Импорт из файла',
+  FIPI: 'ФИПИ', MATH100: 'Math100', RESHUEGE: 'РЕШУ ЕГЭ', LARIN: 'Александр Ларин', FILE: 'Импорт из файла',
 };
 export type AnswerOption = { id: string; text: string };
 export type TaskImage = { id: string; fileName: string; downloadUrl: string };
