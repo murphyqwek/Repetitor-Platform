@@ -282,7 +282,8 @@ class AssignmentInfrastructureTest {
     }
 
     @Test void catalogAndPinnedVersions() throws Exception {
-        assertThat(api("GET","/subjects",null,200).size()).isEqualTo(1);
+        assertThat(api("GET","/subjects",null,200).valueStream().map(row -> row.path("name").asString()).toList())
+                .contains("Математика", "Русский язык", "Физика");
         assertThat(api("GET","/exam-types",null,200).size()).isEqualTo(3);
         String name="Topic-"+UUID.randomUUID();
         int topic=api("POST","/topics",Map.of("subjectId",1,"name",name),201).path("id").asInt();
@@ -376,7 +377,10 @@ class AssignmentInfrastructureTest {
 
     @Test void migratesV1WithoutLosingDataAndChecksSqlConstraints() {
         assertThat(flyway.migrate().migrationsExecuted).isZero();
-        assertThat(db.queryForObject("select count(*) from information_schema.tables where table_schema='public' and table_name<>'flyway_schema_history'",Integer.class)).isEqualTo(19);
+        assertThat(db.queryForList("""
+                select table_name from information_schema.tables
+                where table_schema='public' and table_name like 'student_%'
+                """, String.class)).contains("student_activity", "student_activity_day", "student_task_activity");
         var old=org.flywaydb.core.Flyway.configure().dataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword())
                 .schemas("catalog_upgrade").defaultSchema("catalog_upgrade").target("1").load();
         old.migrate();
@@ -384,7 +388,7 @@ class AssignmentInfrastructureTest {
         db.update("insert into catalog_upgrade.preserved values(1)");
         var latest=org.flywaydb.core.Flyway.configure().dataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword())
                 .schemas("catalog_upgrade").defaultSchema("catalog_upgrade").load();
-        assertThat(latest.migrate().migrationsExecuted).isEqualTo(3);
+        assertThat(latest.migrate().migrationsExecuted).isEqualTo(6);
         assertThat(latest.migrate().migrationsExecuted).isZero();
         assertThat(db.queryForObject("select count(*) from catalog_upgrade.preserved",Integer.class)).isEqualTo(1);
         assertThatThrownBy(()->db.update("insert into exam_definition values(?,1,2028,?,now())",UUID.randomUUID(),UUID.randomUUID())).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
@@ -538,6 +542,8 @@ class AssignmentInfrastructureTest {
         int source = db.queryForObject("select id from import_source where code='RESHUEGE'", Integer.class);
         db.update("update task set teacher_id=null,source_id=?,external_key=? where id=?", source, externalKey, UUID.fromString(id));
 
+        assertStudentActivity(id, version, student, teacher);
+
         var visible = bankApi("GET", "/tasks/" + id, student, "STUDENT", null, 200);
         assertThat(visible.has("correctAnswer")).isFalse();
         assertThat(visible.has("explanation")).isFalse();
@@ -575,6 +581,103 @@ class AssignmentInfrastructureTest {
         bankApi("DELETE", "/tasks/" + copyId, copyOwner, "TEACHER", null, 202);
         assertThat(taskCleanup.runOne()).isTrue();
         assertThat(db.queryForObject("select state from stored_file where id=?", String.class, statement)).isEqualTo("DELETING");
+    }
+
+    @Test
+    void adminImportRunsInBackgroundWithPartialResultsAndKeepsSourceIdentity() throws Exception {
+        UUID admin = UUID.randomUUID(), teacher = UUID.randomUUID();
+        int sourceId = db.queryForObject("select id from import_source where code = 'FILE'", Integer.class);
+        String externalKey = "import-test-" + UUID.randomUUID();
+        var task = Map.of("externalKey", externalKey, "task", numberTask("Import test"));
+        var invalid = Map.of("externalKey", "bad", "task", Map.of("subjectId", 1));
+        var config = Map.of("sourceId", sourceId, "subjectId", 1, "name", "Test import", "enabled", false,
+                "config", Map.of("tasks", List.of(task, invalid)));
+        bankApi("POST", "/import-configs", teacher, "TEACHER", config, 403);
+        var created = bankApi("POST", "/import-configs", admin, "ADMIN", config, 201);
+        String configPath = "/import-configs/" + created.path("id").asString();
+        assertThat(bankApi("GET", configPath, admin, "ADMIN", null, 200).path("config").path("tasks").size()).isEqualTo(2);
+        bankApi("GET", "/import-configs?limit=1", admin, "ADMIN", null, 200);
+
+        String key = UUID.randomUUID().toString();
+        String first = importCommand(configPath + "/run", admin, key);
+        assertThat(importCommand(configPath + "/run", admin, key)).isEqualTo(first);
+        var job = waitForImport(first, admin);
+        assertThat(job.path("status").asString()).isEqualTo("COMPLETED_WITH_ERRORS");
+        assertThat(job.path("createdCount").asInt()).isOne();
+        assertThat(job.path("failedCount").asInt()).isOne();
+        assertThat(bankApi("GET", "/import-jobs/" + first + "/errors", admin, "ADMIN", null, 200)
+                .path("items").get(0).path("errorCode").asString()).isEqualTo("INVALID_TASK_FORMAT");
+        assertThat(db.queryForObject("""
+                select payload ->> 'eventType' from assignment_outbox_event where aggregate_id = ?
+                """, String.class, UUID.fromString(first))).isEqualTo("TaskImportFailed");
+        bankApi("GET", "/import-jobs?status=COMPLETED_WITH_ERRORS", admin, "ADMIN", null, 200);
+
+        UUID imported = db.queryForObject("select id from task where source_id = ? and external_key = ?", UUID.class,
+                sourceId, externalKey);
+        bankApi("GET", "/tasks/" + imported, teacher, "TEACHER", null, 200);
+        UUID learner = UUID.randomUUID();
+        var taskView = bankApi("GET", "/tasks/" + imported, learner, "STUDENT", null, 200);
+        assertThat(taskView.has("correctAnswer")).isFalse();
+        var submission = Map.of("versionId", taskView.path("versionId").asString(), "answer", Map.of("value", "2,50"));
+        var score = bankApi("POST", "/tasks/" + imported + "/solve", learner, "STUDENT", submission, 200);
+        assertThat(score.path("score").asInt()).isOne();
+        bankApi("POST", "/tasks/" + imported + "/solve", learner, "STUDENT", submission, 409);
+        String retry = importCommand("/import-jobs/" + first + "/retry", admin, UUID.randomUUID().toString());
+        assertThat(waitForImport(retry, admin).path("skippedCount").asInt()).isOne();
+
+        bankApi("PATCH", "/tasks/" + imported + "/import-settings", admin, "ADMIN", Map.of("manualOverride", true), 200);
+        var changed = Map.of("sourceId", sourceId, "subjectId", 1, "name", "Edited import", "enabled", false,
+                "config", Map.of("tasks", List.of(Map.of("externalKey", externalKey, "task", numberTask("Changed import")))));
+        bankApi("PUT", configPath, admin, "ADMIN", changed, 200);
+        String protectedJob = importCommand(configPath + "/run", admin, UUID.randomUUID().toString());
+        assertThat(waitForImport(protectedJob, admin).path("skippedCount").asInt()).isOne();
+        assertThat(bankApi("GET", "/tasks/" + imported, teacher, "TEACHER", null, 200)
+                .path("statement").asString()).isEqualTo("Import test");
+    }
+
+    private String importCommand(String path, UUID admin, String key) throws Exception {
+        identity.respond(200, user(false, true, "ADMIN").replace(TestJwt.USER.toString(), admin.toString()));
+        var input = HttpRequest.newBuilder(URI.create(baseUrl() + "/api/v1" + path))
+                .header("Authorization", "Bearer " + TestJwt.token(List.of("ADMIN"), c -> c.subject(admin.toString()), false))
+                .header("Idempotency-Key", key).timeout(java.time.Duration.ofSeconds(15))
+                .POST(HttpRequest.BodyPublishers.noBody()).build();
+        var response = HttpClient.newHttpClient().send(input, HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(202);
+        return json.readTree(response.body()).path("jobId").asString();
+    }
+
+    private tools.jackson.databind.JsonNode waitForImport(String id, UUID admin) throws Exception {
+        for (int i = 0; i < 80; i++) {
+            var job = bankApi("GET", "/import-jobs/" + id, admin, "ADMIN", null, 200);
+            if (!List.of("PROCESSING", "PENDING").contains(job.path("status").asString())) return job;
+            Thread.sleep(150);
+        }
+        throw new AssertionError("Import worker did not finish job " + id);
+    }
+
+    private void assertStudentActivity(String taskId, String versionId, UUID student, UUID teacher) throws Exception {
+        String root = "/activity/me";
+        var emptyPulse = Map.of("elapsedMillis", 0);
+        bankApi("POST", root + "/heartbeat", teacher, "TEACHER", emptyPulse, 403);
+        bankApi("POST", root + "/heartbeat", student, "STUDENT", Map.of("elapsedMillis", 15_001), 422);
+        bankApi("POST", root + "/heartbeat", student, "STUDENT", emptyPulse, 204);
+        bankApi("POST", root + "/heartbeat", student, "STUDENT", emptyPulse, 204);
+
+        String task = root + "/tasks/" + taskId;
+        var pulse = Map.of("versionId", versionId, "elapsedMillis", 1_000);
+        bankApi("POST", task, teacher, "TEACHER", pulse, 403);
+        bankApi("POST", task, student, "STUDENT", Map.of("versionId", UUID.randomUUID(), "elapsedMillis", 0), 409);
+        bankApi("POST", task, student, "STUDENT", pulse, 204);
+        bankApi("POST", task, student, "STUDENT", pulse, 204);
+        bankApi("GET", root, student, "STUDENT", null, 404);
+        bankApi("GET", task, student, "STUDENT", null, 405);
+
+        assertThat(db.queryForObject("select sum(visits) from student_activity_day where student_id = ?",
+                Integer.class, student)).isOne();
+        assertThat(db.queryForObject("select count(*) from student_task_activity where student_id = ? and task_id = ?",
+                Integer.class, student, UUID.fromString(taskId))).isOne();
+        assertThat(db.queryForObject("select active_millis from student_task_activity where student_id = ? and task_id = ?",
+                Long.class, student, UUID.fromString(taskId))).isBetween(0L, 1_000L);
     }
 
     private BankDtos.Write taskWrite(String statement, UUID expected) {
@@ -878,7 +981,7 @@ class AssignmentInfrastructureTest {
                 """, image, ObjectStorage.newKey());
         var current=org.flywaydb.core.Flyway.configure().dataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword())
                 .schemas("files_upgrade").defaultSchema("files_upgrade").load();
-        assertThat(current.migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(current.migrate().migrationsExecuted).isEqualTo(4);
         assertThat(current.migrate().migrationsExecuted).isZero();
         assertThat(db.queryForObject("select count(*) from files_upgrade.topic where name='Preserved topic'",Integer.class)).isEqualTo(1);
         assertThat(db.queryForObject("select state from files_upgrade.stored_file where id=?", String.class, image)).isEqualTo("READY");

@@ -252,6 +252,8 @@ services:
       ASSIGNMENT_S3_ACCESS_KEY: ${ASSIGNMENT_S3_ACCESS_KEY:?set ASSIGNMENT_S3_ACCESS_KEY in .env}
       ASSIGNMENT_S3_SECRET_KEY: ${ASSIGNMENT_S3_SECRET_KEY:?set ASSIGNMENT_S3_SECRET_KEY in .env}
       ASSIGNMENT_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      ASSIGNMENT_OUTBOX_ENABLED: ${ASSIGNMENT_OUTBOX_ENABLED:-true}
+      ASSIGNMENT_EVENTS_TOPIC: ${ASSIGNMENT_EVENTS_TOPIC:-assignment.events.v1}
     volumes:
       - ../../.local-docker/jwt_public.pem:/run/keys/identity-public.pem:ro
     ports:

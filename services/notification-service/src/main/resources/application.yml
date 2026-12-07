@@ -7,6 +7,10 @@ spring:
     url: ${NOTIFICATION_DB_URL:jdbc:postgresql://localhost:5436/notification}
     username: ${NOTIFICATION_DB_USER:notification}
     password: ${NOTIFICATION_DB_PASSWORD:}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
   task:
     scheduling:
       pool:

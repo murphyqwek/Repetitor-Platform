@@ -43,6 +43,8 @@ export async function proxyServiceRequest(request: NextRequest, url: URL, servic
   if (token) headers.set('Authorization', `Bearer ${token}`);
   const type = request.headers.get('Content-Type');
   if (type) headers.set('Content-Type', type);
+  const idempotencyKey = request.headers.get('Idempotency-Key');
+  if (idempotencyKey) headers.set('Idempotency-Key', idempotencyKey);
   const options: RequestInit & { duplex?: 'half' } = {
     method: request.method, headers, cache: 'no-store', redirect: 'manual', signal: request.signal,
   };

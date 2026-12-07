@@ -91,7 +91,7 @@
   text-decoration: none;
 }
 
-.edu-main { width: 100%; max-width: 1250px; margin: 0 auto; padding: 44px 42px 64px; min-width: 0; }
+.edu-main { width: 100%; margin: 0 auto; padding: 44px clamp(20px, 2.4vw, 42px) 64px; min-width: 0; }
 .edu-gate { display: grid; place-items: center; min-height: 100dvh; padding: 24px; }
 .edu-heading { display: flex; justify-content: space-between; align-items: center; gap: 18px; margin: 0 0 28px; }
 .edu-heading h1 { font-size: clamp(27px, 3.35vw, 40px); line-height: 1.2; font-weight: 600; letter-spacing: -1.4px; overflow-wrap: anywhere; }

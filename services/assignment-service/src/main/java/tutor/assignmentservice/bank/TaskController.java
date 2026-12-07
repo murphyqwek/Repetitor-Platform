@@ -45,6 +45,9 @@ public class TaskController {
         return read(queries.detail(id, null, CurrentUser.get()));
     }
 
+    @GetMapping("/variants")
+    public ResponseEntity<java.util.List<Variant>> variants() { return read(queries.variants()); }
+
     @PutMapping("/{id}")
     @PreAuthorize("hasAnyRole('TEACHER','ADMIN')")
     public ResponseEntity<Receipt> update(@PathVariable UUID id, @Valid @RequestBody Write input) {

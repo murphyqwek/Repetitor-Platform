@@ -21,6 +21,7 @@ import static tutor.assignmentservice.bank.BankDtos.*;
 @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
 public class TaskQueries {
     public record Download(String key, String name, String mimeType, long size) {}
+    public record Grade(int score, int maximum) {}
 
     private final BankReadRepository repository;
     private final BankTaskVersionRepository versionRows;
@@ -54,7 +55,7 @@ public class TaskQueries {
         var normalized = new Filter(scope, filter.teacherId(), filter.subjectId(), filter.examDefinitionId(),
                 filter.examStructureVersionId(), filter.position(),
                 filter.topicIds() == null ? null : new java.util.TreeSet<>(filter.topicIds()),
-                filter.checkMode(), filter.answerType(), search);
+                filter.checkMode(), filter.answerType(), search, filter.variant());
         var cursorScope = new CursorCodec.Scope(actor.id(), "tasks", "created-desc",
                 json.writeValueAsString(List.of(normalized, admin, teacher)));
         int limit = CursorCodec.limit(requested);
@@ -87,6 +88,34 @@ public class TaskQueries {
         var images = repository.images(id, version, solutions);
         var detail = new Detail(summary, task.teacherId, row.content().config(), positions, images, List.of());
         return solutions ? new TeacherDetail(detail, row.content().correct(), row.content().explanation()) : detail;
+    }
+
+    public List<Variant> variants() { return repository.variants(); }
+
+    public void requireCurrentVersion(UUID id, UUID version, CurrentUser actor) {
+        currentVersion(id, version, actor);
+    }
+
+    private TaskVersions.Row currentVersion(UUID id, UUID version, CurrentUser actor) {
+        var task = bank.task(id, false);
+        TaskBank.available(task);
+        readCurrent(task, actor);
+        if (!version.equals(task.currentVersionId)) {
+            throw new ApiException(HttpStatus.CONFLICT, "TASK_VERSION_CONFLICT", "Task version is no longer current");
+        }
+        return versions.active(id, version);
+    }
+
+    public Grade grade(UUID id, UUID version, tools.jackson.databind.JsonNode answer, CurrentUser student) {
+        TaskBank.require(student, Role.STUDENT);
+        var content = currentVersion(id, version, student).content();
+        if (content.answerType() == AnswerType.FILES) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "PRACTICE_REQUIRES_REVIEW",
+                    "This task requires a teacher review");
+        }
+        AnswerChecker.validate(content.answerType(), content.config(), answer, false);
+        int score = AnswerChecker.score(content.answerType(), content.config(), content.correct(), answer, content.maxScore());
+        return new Grade(score, content.maxScore());
     }
 
     public Page<Version> history(UUID id, Integer requested, String cursor, CurrentUser actor) {

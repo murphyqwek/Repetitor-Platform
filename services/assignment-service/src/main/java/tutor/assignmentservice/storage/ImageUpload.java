@@ -26,8 +26,20 @@ final class ImageUpload implements AutoCloseable {
     }
 
     static ImageUpload prepare(MultipartFile file) {
-        if (file.getSize() > MAX_SIZE) throw tooLarge();
-        String declared = file.getContentType();
+        return prepare(file.getOriginalFilename(), file.getSize(), file.getContentType(), file::getInputStream);
+    }
+
+    static ImageUpload png(String name, byte[] bytes) {
+        return prepare(name, bytes.length, "image/png", () -> new ByteArrayInputStream(bytes));
+    }
+
+    @FunctionalInterface
+    private interface Content {
+        InputStream open() throws IOException;
+    }
+
+    private static ImageUpload prepare(String name, long size, String declared, Content content) {
+        if (size > MAX_SIZE) throw tooLarge();
         if (!Set.of("image/png", "image/jpeg", "image/webp").contains(declared == null ? "" : declared)) throw unsupported();
         Path path = null;
         boolean prepared = false;
@@ -36,7 +48,7 @@ final class ImageUpload implements AutoCloseable {
             var digest = MessageDigest.getInstance("SHA-256");
             long count = 0;
             byte[] first = new byte[16];
-            try (var input = file.getInputStream(); var output = Files.newOutputStream(path)) {
+            try (var input = content.open(); var output = Files.newOutputStream(path)) {
                 byte[] bytes = new byte[8192];
                 int length;
                 while ((length = input.read(bytes)) != -1) {
@@ -47,8 +59,7 @@ final class ImageUpload implements AutoCloseable {
                     count += length;
                 }
             }
-            if (count != file.getSize() || !matches(first, count, declared)) throw unsupported();
-            String name = file.getOriginalFilename();
+            if (count != size || !matches(first, count, declared)) throw unsupported();
             name = name == null ? "image" : name.replace('\\','/');
             name = name.substring(name.lastIndexOf('/') + 1);
             if (name.isBlank() || name.length()>255 || name.chars().anyMatch(Character::isISOControl))

@@ -14,4 +14,12 @@ interface BankTaskRepository extends JpaRepository<BankTask, UUID> {
 
     @Query(value = "select * from task where id=:id for update skip locked", nativeQuery = true)
     Optional<BankTask> tryLock(UUID id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<BankTask> findBySourceIdAndExternalKey(int sourceId, String externalKey);
+
+    @Query(value = """
+            select exists(select 1 from deleted_imported_task where source_id = :sourceId and external_key = :externalKey)
+            """, nativeQuery = true)
+    boolean wasImportedTaskDeleted(int sourceId, String externalKey);
 }

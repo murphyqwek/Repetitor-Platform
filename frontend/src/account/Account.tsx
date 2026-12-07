@@ -8,6 +8,7 @@ import { api, ApiError, errorMessage, type Profile } from '../api';
 import { Feedback, Field, Loading } from '../education/controls';
 import { request, useAction } from '../education/client';
 import { NotificationPanel } from '../notifications/NotificationPanel';
+import { useStudentActivity } from '../assignment/StudentActivity';
 import { ParentStudents, StudentRequests } from './Students';
 import { Directory, Invitations } from './Staff';
 
@@ -22,6 +23,7 @@ export function Account() {
   const [failure, setFailure] = useState('');
   const [section, setSection] = useState<Section>();
   const logout = useAction(() => router.replace('/login'));
+  useStudentActivity(!!user?.roles.includes('STUDENT'));
   useEffect(() => {
     let active = true;
     void api.session().then(profile => {

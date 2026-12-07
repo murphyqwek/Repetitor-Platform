@@ -19,7 +19,10 @@ public final class BankDtos {
     public record Filter(Scope scope, UUID teacherId, @Positive Integer subjectId, UUID examDefinitionId,
                          UUID examStructureVersionId, @Positive Integer position,
                          @Size(max = 20) Set<@NotNull @Positive Integer> topicIds, CheckMode checkMode,
-                         AnswerType answerType, @Size(max = 1000) String search) {}
+                         AnswerType answerType, @Size(max = 1000) String search,
+                         @Pattern(regexp = "ege:[0-9]{4}:[0-9]{1,4}") String variant) {}
+
+    public record Variant(String key, int subjectId, int year, int number, int taskCount) {}
 
     public record Write(@NotNull @Positive Integer subjectId, @NotBlank @Size(max = 20000) String statement,
                         @Size(max = 20000) String explanation, @NotNull AnswerType answerType,

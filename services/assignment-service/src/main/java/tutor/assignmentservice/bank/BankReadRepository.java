@@ -43,6 +43,9 @@ class BankReadRepository {
             add(query, args, "(t.source_id is not null or t.teacher_id=:owner)", "owner", actor);
         if (filter.teacherId() != null) add(query, args, "t.teacher_id=:teacher", "teacher", filter.teacherId());
         add(query, args, "t.subject_id=:subject", "subject", filter.subjectId());
+        if (filter.variant() != null) {
+            add(query, args, "s.code='LARIN' and t.external_key like :variant", "variant", filter.variant() + ":%");
+        }
         if (filter.answerType() != null) add(query, args, "v.answer_type=:answerType", "answerType", filter.answerType().name());
         if (filter.checkMode() != null) query.append(filter.checkMode().name().equals("MANUAL")
                 ? " and v.answer_type='FILES'" : " and v.answer_type<>'FILES'");
@@ -76,6 +79,24 @@ class BankReadRepository {
     Summary summary(UUID task, UUID version) {
         return summary(session().createNativeQuery(SUMMARIES + " where t.id=:task and v.id=:version", Tuple.class)
                 .setParameter("task", task).setParameter("version", version).getSingleResult());
+    }
+
+    List<Variant> variants() {
+        return session().createNativeQuery("""
+                select t.subject_id, cast(split_part(t.external_key, ':', 2) as integer) as exam_year,
+                       cast(split_part(t.external_key, ':', 3) as integer) as exam_number, count(*) as task_count
+                from task t join import_source s on s.id=t.source_id
+                where t.deleted_at is null and t.current_version_id is not null and s.code='LARIN'
+                  and t.external_key ~ '^ege:[0-9]{4}:[0-9]{1,4}:[0-9]{1,2}$'
+                group by t.subject_id, exam_year, exam_number
+                order by exam_year desc, exam_number desc
+                limit 200
+                """, Tuple.class).getResultList().stream().map(row -> {
+            int year = number(row, "exam_year");
+            int variant = number(row, "exam_number");
+            return new Variant("ege:" + year + ":" + variant, number(row, "subject_id"), year, variant,
+                    number(row, "task_count"));
+        }).toList();
     }
 
     List<Position> positions(UUID version) {

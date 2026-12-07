@@ -26,6 +26,7 @@ it('lets a teacher save a task with the typed answer payload', async () => {
   document.cookie = 'XSRF-TOKEN=test-csrf; path=/';
   const fetch = vi.fn(async (path: string, options?: RequestInit) => {
     if (path === root + '/subjects') return Response.json([subject]);
+    if (path === root + '/tasks/variants') return Response.json([]);
     if (path === root + '/tasks?scope=AVAILABLE') return Response.json(page([]));
     if (path === '/api/v1/auth/csrf') return Response.json({});
     if (path === root + '/tasks' && options?.method === 'POST') {
@@ -51,10 +52,17 @@ it('lets a teacher save a task with the typed answer payload', async () => {
 });
 
 it('shows students the task without editing or history controls', async () => {
-  vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+  document.cookie = 'XSRF-TOKEN=test-csrf; path=/';
+  vi.stubGlobal('fetch', vi.fn(async (path: string, options?: RequestInit) => {
     if (path === root + '/subjects') return Response.json([subject]);
+    if (path === '/api/v1/auth/csrf') return Response.json({});
+    if (path === root + '/tasks/variants') return Response.json([]);
     if (path === root + '/tasks?scope=AVAILABLE') return Response.json(page([{ ...task, origin: 'IMPORTED' }]));
     if (path === root + '/tasks/task') return Response.json({ ...task, origin: 'IMPORTED', explanation: 'Черновик решения' });
+    if (path === root + '/tasks/task/solve') {
+      expect(JSON.parse(String(options?.body))).toEqual({ versionId: 'v1', answer: { value: '4' } });
+      return Response.json({ score: 1, maximum: 1 });
+    }
     throw new Error(`Unexpected request ${path}`);
   }));
   render(<Assignments user={{ ...teacher, roles: ['STUDENT'] }} />);
@@ -64,6 +72,9 @@ it('shows students the task without editing or history controls', async () => {
   expect(screen.queryByRole('button', { name: 'История версий' })).not.toBeInTheDocument();
   expect(screen.queryByText('Правильный ответ')).not.toBeInTheDocument();
   expect(screen.queryByText('Черновик решения')).not.toBeInTheDocument();
+  await userEvent.type(screen.getByLabelText('Ответ'), '4');
+  await userEvent.click(screen.getByRole('button', { name: 'Сдать ответ' }));
+  expect(await screen.findByText('Верно. Баллы 1 из 1.')).toBeVisible();
 });
 
 it('sends an administrator grading scale for the selected exam structure', async () => {
@@ -73,6 +84,7 @@ it('sends an administrator grading scale for the selected exam structure', async
   const type = { id: 1, subjectId: 1, code: 'OGE', name: 'ОГЭ' };
   const fetch = vi.fn(async (path: string, options?: RequestInit) => {
     if (path === root + '/subjects') return Response.json([subject]);
+    if (path === root + '/tasks/variants') return Response.json([]);
     if (path === root + '/tasks?scope=AVAILABLE') return Response.json(page([]));
     if (path === root + '/exam-types') return Response.json([type]);
     if (path === root + '/exams') return Response.json(page([exam]));

@@ -57,6 +57,10 @@ export async function request<T>(path: string, method = 'GET', value?: unknown, 
       SCALE_VERSION_CONFLICT: 'Шкала уже обновлена. Откройте актуальную версию.',
       INVALID_ANSWER_FORMAT: 'Проверьте варианты и формат правильного ответа.',
       EXAM_POSITION_MISMATCH: 'Позиции экзамена должны подходить к предмету и типу проверки задачи.',
+      IMPORT_SOURCE_DISABLED: 'Включите источник перед запуском.',
+      IMPORT_ALREADY_RUNNING: 'Для этого источника уже выполняется импорт.',
+      FIPI_UNAVAILABLE: 'Каталог ФИПИ временно недоступен. Можно открыть его на сайте ФИПИ.',
+      TASK_ALREADY_SOLVED: 'Ответ на эту задачу уже сдан.',
     };
     throw new EducationError(translations[body.code] || (result.status === 404 ? 'Данные больше недоступны.'
       : result.status === 403 ? 'У вас нет доступа к этому действию.' : body.detail || body.error || 'Не удалось выполнить запрос.'),

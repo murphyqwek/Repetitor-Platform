@@ -32,6 +32,12 @@ class BankTask {
         createdAt = now;
     }
 
+    BankTask(int sourceId, String externalKey, int subject, Instant now) {
+        this(null, subject, null, now);
+        this.sourceId = sourceId;
+        this.externalKey = externalKey;
+    }
+
     boolean imported() { return sourceId != null; }
     boolean deleted() { return deletedAt != null; }
 }

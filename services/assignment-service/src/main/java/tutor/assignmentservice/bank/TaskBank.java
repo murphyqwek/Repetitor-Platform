@@ -22,6 +22,8 @@ import static tutor.assignmentservice.bank.BankDtos.*;
 @Transactional
 @Slf4j
 public class TaskBank {
+    public enum ImportOutcome { CREATED, UPDATED, SKIPPED }
+
     private final BankTaskRepository tasks;
     private final BankTaskVersionRepository versionRows;
     private final BankRelationsRepository relations;
@@ -48,6 +50,25 @@ public class TaskBank {
         return write(task, 1, null, input, actor).receipt();
     }
 
+    public ImportOutcome importTask(int sourceId, String externalKey, Write input, UUID actorId, boolean allowUnclassified) {
+        relations.lockImportIdentity(sourceId, externalKey);
+        if (tasks.wasImportedTaskDeleted(sourceId, externalKey)) return ImportOutcome.SKIPPED;
+        var existing = tasks.findBySourceIdAndExternalKey(sourceId, externalKey);
+        if (existing.filter(row -> row.deleted() || row.manualOverride).isPresent()) return ImportOutcome.SKIPPED;
+        if (!relations.subjectExists(input.subjectId())) throw invalid("Unknown subject");
+        if (!allowUnclassified && (input.examPositionIds() == null || input.examPositionIds().isEmpty()))
+            throw invalid("Imported tasks require an exam position");
+        var task = existing.orElseGet(() -> tasks.saveAndFlush(
+                new BankTask(sourceId, externalKey, input.subjectId(), clock.instant())));
+        if (task.subjectId != input.subjectId()) throw invalid("Task subject cannot change");
+
+        var previous = task.currentVersionId == null ? null : versions.active(task.id, task.currentVersionId);
+        var actor = new CurrentUser(actorId, Set.of(Role.ADMIN), "");
+        var result = write(task, previous == null ? 1 : previous.number() + 1, previous, input, actor, allowUnclassified);
+        if (!result.changed()) return ImportOutcome.SKIPPED;
+        return previous == null ? ImportOutcome.CREATED : ImportOutcome.UPDATED;
+    }
+
     public Update update(UUID id, Write input, CurrentUser actor) {
         BankTask task = task(id, true);
         manage(task, actor);
@@ -67,6 +88,12 @@ public class TaskBank {
     }
 
     private Update write(BankTask task, int number, TaskVersions.Row previous, Write input, CurrentUser actor) {
+        return write(task, number, previous, input, actor,
+                previous != null && previous.content().positions().isEmpty());
+    }
+
+    private Update write(BankTask task, int number, TaskVersions.Row previous, Write input, CurrentUser actor,
+                         boolean allowUnclassified) {
         if (input.materialIds() != null && !input.materialIds().isEmpty())
             throw invalid("Education materials are not supported yet");
         if (input.statement().indexOf(0) >= 0 || (input.explanation() != null && input.explanation().indexOf(0) >= 0))
@@ -93,19 +120,19 @@ public class TaskBank {
         String hash = versions.hash(content, statement, explanation, hashes);
         if (previous != null && previous.hash().equals(hash))
             return new Update(new Receipt(task.id, previous.id(), previous.number(), "ACTIVE"), false);
-        classify(task, content, previous);
+        classify(task, content, previous, allowUnclassified);
         var receipt = versions.write(task, number, content, hash, actor.id());
         versions.attach(receipt.versionId(), references, images);
         return new Update(receipt, true);
     }
 
-    private void classify(BankTask task, TaskVersions.Content content, TaskVersions.Row previous) {
+    private void classify(BankTask task, TaskVersions.Content content, TaskVersions.Row previous, boolean allowUnclassified) {
         var newTopics = new HashSet<>(content.topics());
         if (previous != null) newTopics.removeAll(previous.content().topics());
         if (!newTopics.isEmpty() && !relations.activeTopics(task.subjectId, newTopics))
             throw invalid("Select active topics of the task subject");
         if (content.positions().isEmpty()) {
-            if (task.imported()) throw invalid("Imported tasks require an exam position");
+            if (task.imported() && !allowUnclassified) throw invalid("Imported tasks require an exam position");
             return;
         }
         if (!relations.compatiblePositions(task.subjectId, content.answerType().checkMode(), content.positions()))

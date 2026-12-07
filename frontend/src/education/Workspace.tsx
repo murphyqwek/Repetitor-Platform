@@ -13,6 +13,7 @@ import { Roster } from './Roster';
 import { CourseMaterials, Library } from './Materials';
 import { Chat } from './Chat';
 import { Assignments } from '../assignment/Assignments';
+import { useStudentActivity } from '../assignment/StudentActivity';
 
 type Section = 'courses' | 'calendar' | 'library' | 'assignments';
 type CourseTab = 'schedule' | 'roster' | 'materials' | 'chat';
@@ -25,6 +26,7 @@ export function Workspace() {
   const [section, setSection] = useState<Section>('courses');
   const [courseId, setCourseId] = useState<string>();
   const logout = useAction(() => router.replace('/login'));
+  useStudentActivity(!!user?.roles.includes('STUDENT'));
 
   useEffect(() => {
     let active = true;
