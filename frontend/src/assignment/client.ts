@@ -20,6 +20,10 @@ export type AnswerType = keyof typeof answerNames;
 export type Task = {
   id: string; subjectId: number; versionId: string; version: number; statement: string;
   answerType: AnswerType; maxScore: number; origin: 'PRIVATE' | 'IMPORTED'; topics: Subject[];
+  source?: { code: string; externalKey: string } | null;
+};
+export const taskSourceNames: Record<string, string> = {
+  FIPI: 'ФИПИ', RESHUEGE: 'РЕШУ ЕГЭ', LARIN: 'Александр Ларин', FILE: 'Импорт из файла',
 };
 export type AnswerOption = { id: string; text: string };
 export type TaskImage = { id: string; fileName: string; downloadUrl: string };

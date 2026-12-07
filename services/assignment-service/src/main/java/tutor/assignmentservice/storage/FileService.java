@@ -24,7 +24,15 @@ public class FileService {
     }
 
     public Uploaded upload(MultipartFile part, CurrentUser actor) {
-        try (var image = ImageUpload.prepare(part)) {
+        return upload(ImageUpload.prepare(part), actor);
+    }
+
+    public Uploaded uploadPng(String name, byte[] bytes, CurrentUser actor) {
+        return upload(ImageUpload.png(name, bytes), actor);
+    }
+
+    private Uploaded upload(ImageUpload image, CurrentUser actor) {
+        try (image) {
             StoredFiles.File file = files.begin(actor, image.name, image.type, image.size);
             boolean putStarted = false;
             boolean putConfirmed = false;

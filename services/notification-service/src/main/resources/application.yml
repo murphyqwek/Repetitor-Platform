@@ -1,0 +1,66 @@
+server:
+  port: ${NOTIFICATION_PORT:8080}
+spring:
+  application:
+    name: notification-service
+  datasource:
+    url: ${NOTIFICATION_DB_URL:jdbc:postgresql://localhost:5436/notification}
+    username: ${NOTIFICATION_DB_USER:notification}
+    password: ${NOTIFICATION_DB_PASSWORD:}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  task:
+    scheduling:
+      pool:
+        size: 3
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+notification:
+  jwt-issuer: ${JWT_ISSUER:rp-identity}
+  jwt-public-key-location: ${NOTIFICATION_JWT_PUBLIC_KEY_LOCATION:file:../../dev_secrets/jwt_public.pem}
+  identity-url: ${NOTIFICATION_IDENTITY_URL:http://localhost:8080}
+  identity-signing-key: ${NOTIFICATION_IDENTITY_SIGNING_KEY:}
+  bot-signing-key: ${NOTIFICATION_BOT_TO_JAVA_SIGNING_KEY:}
+  challenge-hmac-key: ${NOTIFICATION_CHALLENGE_HMAC_KEY:}
+  email-token-encryption-key: ${NOTIFICATION_EMAIL_TOKEN_ENCRYPTION_KEY:}
+  email-provider: ${NOTIFICATION_EMAIL_PROVIDER:disabled}
+  telegram-provider: ${NOTIFICATION_TELEGRAM_PROVIDER:disabled}
+  telegram-bot-username: ${NOTIFICATION_TELEGRAM_BOT_USERNAME:}
+  telegram-bot-url: ${NOTIFICATION_TELEGRAM_BOT_URL:http://localhost:8000}
+  java-to-bot-signing-key: ${NOTIFICATION_JAVA_TO_BOT_SIGNING_KEY:}
+  inbox-retention-days: ${NOTIFICATION_INBOX_RETENTION_DAYS:30}
+  email:
+    public-base-url: ${NOTIFICATION_PUBLIC_BASE_URL:http://localhost:8090}
+    brevo-api-key: ${BREVO_API_KEY:}
+    sender-email: ${BREVO_SENDER_EMAIL:}
+    sender-name: ${BREVO_SENDER_NAME:Repetitor Platform}
+  education:
+    enabled: ${NOTIFICATION_EDUCATION_ENABLED:false}
+    url: ${NOTIFICATION_EDUCATION_URL:http://localhost:8081}
+    signing-key: ${NOTIFICATION_EDUCATION_SIGNING_KEY:}
+    bootstrap-servers: ${NOTIFICATION_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    topic: ${EDUCATION_SCHEDULE_TOPIC:education.schedule.v1}
+    group-id: ${NOTIFICATION_EDUCATION_GROUP_ID:notification-education-v1}
+    offset-reset: ${NOTIFICATION_EDUCATION_OFFSET_RESET:latest}
+    display-zone: ${NOTIFICATION_DISPLAY_ZONE:Europe/Moscow}
+  assignment:
+    enabled: ${NOTIFICATION_ASSIGNMENT_ENABLED:false}
+    url: ${NOTIFICATION_ASSIGNMENT_URL:http://localhost:8082}
+    signing-key: ${NOTIFICATION_ASSIGNMENT_SIGNING_KEY:}
+    bootstrap-servers: ${NOTIFICATION_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    topic: ${ASSIGNMENT_EVENTS_TOPIC:assignment.events.v1}
+    group-id: ${NOTIFICATION_ASSIGNMENT_GROUP_ID:notification-assignment-v1}
+    offset-reset: ${NOTIFICATION_ASSIGNMENT_OFFSET_RESET:latest}
+    display-zone: ${NOTIFICATION_DISPLAY_ZONE:Europe/Moscow}

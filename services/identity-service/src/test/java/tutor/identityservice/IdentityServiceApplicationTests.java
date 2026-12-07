@@ -16,10 +16,22 @@ import java.nio.file.*;
 import java.security.KeyPairGenerator;
 import java.util.*;
 import java.util.concurrent.*;
+import java.time.Instant;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.MACSigner;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
 import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class IdentityServiceApplicationTests {
+    private static final byte[] NOTIFICATION_KEY = new byte[32];
+    static { new java.security.SecureRandom().nextBytes(NOTIFICATION_KEY); }
     @Autowired CreateUserService createUsers;
     @Autowired InvitationCodeService parentCodes;
     @Autowired TeacherRegistrationCodeService teacherCodes;
@@ -37,6 +49,7 @@ class IdentityServiceApplicationTests {
     @DynamicPropertySource
     static void testSettings(DynamicPropertyRegistry properties) throws Exception {
         properties.add("ASSIGNMENT_IDENTITY_SIGNING_KEY", AssignmentCredential::encoded);
+        properties.add("NOTIFICATION_IDENTITY_SIGNING_KEY", () -> Base64.getEncoder().encodeToString(NOTIFICATION_KEY));
         var generator = KeyPairGenerator.getInstance("RSA");
         generator.initialize(2048);
         var pair = generator.generateKeyPair();
@@ -53,7 +66,7 @@ class IdentityServiceApplicationTests {
         properties.add("spring.datasource.username", () -> "identity_test");
         properties.add("spring.datasource.password", () -> "identity_test");
         properties.add("spring.data.redis.host", () -> "localhost");
-        properties.add("spring.data.redis.port", () -> "6379");
+        properties.add("spring.data.redis.port", () -> System.getenv().getOrDefault("TEST_REDIS_PORT", "6379"));
         properties.add("spring.data.redis.password", () -> "");
         properties.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
     }
@@ -104,6 +117,68 @@ class IdentityServiceApplicationTests {
 
     @Test
     void contextLoads() {}
+
+    @Test
+    void notificationAdministratorDirectoryRequiresItsScopeAndPaginatesActiveAdmins() throws Exception {
+        var fixture = new TransactionTemplate(transactionManager).execute(tx -> {
+            var admins = new HashSet<String>();
+            for (int i = 0; i < 101; i++) admins.add(notificationUser(Role.ADMIN, false).toString());
+            return List.of(admins, Set.of(notificationUser(Role.ADMIN, true).toString(),
+                    notificationUser(Role.TEACHER, false).toString()));
+        });
+        var client = HttpClient.newHttpClient();
+        String path = "http://localhost:" + port + "/internal/v1/notifications/identity/active-admins";
+        String token = notificationCredential("identity-service", "notification:admins:read");
+        for (String invalid : List.of(AssignmentCredential.valid(),
+                notificationCredential("education-service", "notification:admins:read"))) {
+            assertEquals(401, notificationPage(client, path, invalid).statusCode());
+        }
+        assertEquals(403, notificationPage(client, path, notificationCredential("identity-service", "users:read")).statusCode());
+
+        var mapper = new tools.jackson.databind.json.JsonMapper();
+        var response = notificationPage(client, path, token);
+        assertEquals(200, response.statusCode(), response.body());
+        var firstPage = mapper.readTree(response.body());
+        assertEquals(100, firstPage.path("userIds").size());
+        assertEquals(2, firstPage.size());
+        var returned = new HashSet<String>();
+        firstPage.path("userIds").forEach(id -> assertTrue(returned.add(id.asString())));
+        String next = firstPage.path("nextCursor").asString();
+        while (next != null) {
+            response = notificationPage(client, path + "?after=" + next, token);
+            assertEquals(200, response.statusCode(), response.body());
+            var page = mapper.readTree(response.body());
+            page.path("userIds").forEach(id -> assertTrue(returned.add(id.asString())));
+            next = page.path("nextCursor").isString() ? page.path("nextCursor").asString() : null;
+        }
+        assertTrue(returned.containsAll(fixture.get(0)));
+        assertTrue(Collections.disjoint(returned, fixture.get(1)));
+    }
+
+    private UUID notificationUser(Role role, boolean blocked) {
+        var user = new AppUser();
+        user.setLogin("notice-" + UUID.randomUUID());
+        user.setPasswordHash("unused-test-hash");
+        user.setBlocked(blocked);
+        users.save(user);
+        userRoles.save(new UserRole(user, role));
+        return user.getId();
+    }
+
+    private static HttpResponse<String> notificationPage(HttpClient client, String path, String token) throws Exception {
+        return client.send(HttpRequest.newBuilder(URI.create(path)).header("Authorization", "Bearer " + token).build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static String notificationCredential(String audience, String scope) throws Exception {
+        Instant now = Instant.now();
+        var token = new SignedJWT(new JWSHeader(JWSAlgorithm.HS256), new JWTClaimsSet.Builder()
+                .issuer("rp-notification").subject("notification-service").audience(audience)
+                .issueTime(Date.from(now)).expirationTime(Date.from(now.plusSeconds(60)))
+                .claim("scope", List.of(scope)).claim("tokenType", "SERVICE").build());
+        token.sign(new MACSigner(NOTIFICATION_KEY));
+        return token.serialize();
+    }
 
     @Test
     void signedCookieLookupUsesRealHttpPostgresAndCurrentBlockingState() throws Exception {

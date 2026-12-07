@@ -1,6 +1,7 @@
 package tutor.educationservice.course;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.*;
@@ -9,6 +10,12 @@ import org.springframework.data.repository.query.Param;
 public interface CourseStudentRepository extends JpaRepository<CourseStudent, CourseStudent.Id> {
     @Query("select s.id.studentId from CourseStudent s where s.id.courseId = :courseId")
     List<UUID> studentIds(@Param("courseId") UUID courseId);
+
+    @Query("""
+            select s.id.studentId from CourseStudent s
+            where s.id.courseId = :courseId and s.id.studentId in :studentIds
+            """)
+    List<UUID> matchingStudentIds(@Param("courseId") UUID courseId, @Param("studentIds") Collection<UUID> studentIds);
 
     @Modifying
     @Query(value = """

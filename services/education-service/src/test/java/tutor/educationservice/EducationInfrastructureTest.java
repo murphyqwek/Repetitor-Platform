@@ -129,7 +129,7 @@ class EducationInfrastructureTest {
 
     @Test
     void contextLoadsAndFlywayRunsOnRealPostgres() {
-        assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where success", Integer.class)).isEqualTo(12);
+        assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where success", Integer.class)).isEqualTo(13);
         assertThat(jdbc.queryForObject("show timezone", String.class)).isEqualTo("UTC");
         assertThat(jdbc.queryForList("select table_name from information_schema.tables where table_schema='public' order by table_name", String.class))
                 .containsExactly("chat_attachment", "chat_message", "chat_send_receipt", "cleanup_job", "course", "course_student",

@@ -26,6 +26,7 @@ services:
     environment:
       EDUCATION_API_URL: http://education:8080
       ASSIGNMENT_API_URL: http://assignment:8080
+      NOTIFICATION_API_URL: http://notification:8080
     depends_on:
       identity:
         condition: service_healthy
@@ -76,6 +77,7 @@ services:
       JWT_PUBLIC_KEY_PATH: /run/keys/jwt_public.pem
       STUDENT_CREDENTIALS_KEY: ${STUDENT_CREDENTIALS_KEY:?set STUDENT_CREDENTIALS_KEY in .env}
       ASSIGNMENT_IDENTITY_SIGNING_KEY: ${ASSIGNMENT_IDENTITY_SIGNING_KEY:?set ASSIGNMENT_IDENTITY_SIGNING_KEY in .env}
+      NOTIFICATION_IDENTITY_SIGNING_KEY: ${NOTIFICATION_IDENTITY_SIGNING_KEY:-}
     volumes:
       - ../../.local-docker/jwt_private.pem:/run/keys/jwt_private.pem:ro
       - ../../.local-docker/jwt_public.pem:/run/keys/jwt_public.pem:ro
@@ -163,6 +165,7 @@ services:
       EDUCATION_ASSIGNMENT_TOKEN: ${EDUCATION_ASSIGNMENT_TOKEN:-}
       EDUCATION_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       EDUCATION_SCHEDULE_TOPIC: ${EDUCATION_SCHEDULE_TOPIC:-education.schedule.v1}
+      NOTIFICATION_EDUCATION_SIGNING_KEY: ${NOTIFICATION_EDUCATION_SIGNING_KEY:-}
       EDUCATION_OUTBOX_ENABLED: "true"
       EDUCATION_DB_URL: jdbc:postgresql://education-postgres:5432/education
       EDUCATION_DB_USER: ${EDUCATION_DB_USER:?set EDUCATION_DB_USER in .env}
@@ -249,6 +252,8 @@ services:
       ASSIGNMENT_S3_ACCESS_KEY: ${ASSIGNMENT_S3_ACCESS_KEY:?set ASSIGNMENT_S3_ACCESS_KEY in .env}
       ASSIGNMENT_S3_SECRET_KEY: ${ASSIGNMENT_S3_SECRET_KEY:?set ASSIGNMENT_S3_SECRET_KEY in .env}
       ASSIGNMENT_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      ASSIGNMENT_OUTBOX_ENABLED: ${ASSIGNMENT_OUTBOX_ENABLED:-true}
+      ASSIGNMENT_EVENTS_TOPIC: ${ASSIGNMENT_EVENTS_TOPIC:-assignment.events.v1}
     volumes:
       - ../../.local-docker/jwt_public.pem:/run/keys/identity-public.pem:ro
     ports:
@@ -322,6 +327,138 @@ services:
 
     volumes:
       - kafka_data:/var/lib/kafka/data
+
+  notification-postgres:
+    profiles: [notification, notification-telegram]
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: notification
+      POSTGRES_USER: ${NOTIFICATION_DB_USER:-notification}
+      POSTGRES_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-}
+    volumes:
+      - notification_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$$POSTGRES_USER" -d notification
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  notification-topics:
+    profiles: [notification, notification-telegram]
+    image: apache/kafka:4.1.1
+    environment:
+      NOTIFICATION_EDUCATION_ENABLED: ${NOTIFICATION_EDUCATION_ENABLED:-false}
+      EDUCATION_SCHEDULE_TOPIC: ${EDUCATION_SCHEDULE_TOPIC:-education.schedule.v1}
+      NOTIFICATION_ASSIGNMENT_ENABLED: ${NOTIFICATION_ASSIGNMENT_ENABLED:-false}
+      ASSIGNMENT_EVENTS_TOPIC: ${ASSIGNMENT_EVENTS_TOPIC:-assignment.events.v1}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        printf '%s\n' 'request.timeout.ms=5000' 'default.api.timeout.ms=7000' > /tmp/topic-admin.properties
+        create_topic() {
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            if /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 \
+              --command-config /tmp/topic-admin.properties --create --if-not-exists \
+              --topic "$$1" --partitions 3 --replication-factor 1; then
+              return 0
+            fi
+            sleep 2
+          done
+          return 1
+        }
+        case "$$NOTIFICATION_EDUCATION_ENABLED" in
+          [Tt][Rr][Uu][Ee]) create_topic "$$EDUCATION_SCHEDULE_TOPIC" ;;
+        esac
+        case "$$NOTIFICATION_ASSIGNMENT_ENABLED" in
+          [Tt][Rr][Uu][Ee]) create_topic "$$ASSIGNMENT_EVENTS_TOPIC" ;;
+        esac
+    depends_on:
+      kafka:
+        condition: service_started
+    restart: "no"
+
+  notification:
+    profiles: [notification, notification-telegram]
+    build:
+      context: ../..
+      target: java-app
+      args:
+        SERVICE: notification-service
+    restart: unless-stopped
+    environment:
+      NOTIFICATION_DB_URL: jdbc:postgresql://notification-postgres:5432/notification
+      NOTIFICATION_DB_USER: ${NOTIFICATION_DB_USER:-notification}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-}
+      NOTIFICATION_IDENTITY_URL: http://identity:8080
+      NOTIFICATION_EDUCATION_ENABLED: ${NOTIFICATION_EDUCATION_ENABLED:-false}
+      NOTIFICATION_EDUCATION_URL: http://education:8080
+      NOTIFICATION_EDUCATION_SIGNING_KEY: ${NOTIFICATION_EDUCATION_SIGNING_KEY:-}
+      NOTIFICATION_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      EDUCATION_SCHEDULE_TOPIC: ${EDUCATION_SCHEDULE_TOPIC:-education.schedule.v1}
+      NOTIFICATION_EDUCATION_GROUP_ID: ${NOTIFICATION_EDUCATION_GROUP_ID:-notification-education-v1}
+      NOTIFICATION_EDUCATION_OFFSET_RESET: ${NOTIFICATION_EDUCATION_OFFSET_RESET:-latest}
+      NOTIFICATION_DISPLAY_ZONE: ${NOTIFICATION_DISPLAY_ZONE:-Europe/Moscow}
+      NOTIFICATION_ASSIGNMENT_ENABLED: ${NOTIFICATION_ASSIGNMENT_ENABLED:-false}
+      NOTIFICATION_ASSIGNMENT_URL: ${NOTIFICATION_ASSIGNMENT_URL:-http://assignment:8080}
+      NOTIFICATION_ASSIGNMENT_SIGNING_KEY: ${NOTIFICATION_ASSIGNMENT_SIGNING_KEY:-}
+      ASSIGNMENT_EVENTS_TOPIC: ${ASSIGNMENT_EVENTS_TOPIC:-assignment.events.v1}
+      NOTIFICATION_ASSIGNMENT_GROUP_ID: ${NOTIFICATION_ASSIGNMENT_GROUP_ID:-notification-assignment-v1}
+      NOTIFICATION_ASSIGNMENT_OFFSET_RESET: ${NOTIFICATION_ASSIGNMENT_OFFSET_RESET:-latest}
+      NOTIFICATION_INBOX_RETENTION_DAYS: ${NOTIFICATION_INBOX_RETENTION_DAYS:-30}
+      JWT_ISSUER: ${JWT_ISSUER:-rp-identity}
+      NOTIFICATION_JWT_PUBLIC_KEY_LOCATION: file:/run/keys/identity-public.pem
+      NOTIFICATION_IDENTITY_SIGNING_KEY: ${NOTIFICATION_IDENTITY_SIGNING_KEY:-}
+      NOTIFICATION_BOT_TO_JAVA_SIGNING_KEY: ${NOTIFICATION_BOT_TO_JAVA_SIGNING_KEY:-}
+      NOTIFICATION_CHALLENGE_HMAC_KEY: ${NOTIFICATION_CHALLENGE_HMAC_KEY:-}
+      NOTIFICATION_EMAIL_TOKEN_ENCRYPTION_KEY: ${NOTIFICATION_EMAIL_TOKEN_ENCRYPTION_KEY:-}
+      NOTIFICATION_EMAIL_PROVIDER: ${NOTIFICATION_EMAIL_PROVIDER:-disabled}
+      NOTIFICATION_PUBLIC_BASE_URL: ${NOTIFICATION_PUBLIC_BASE_URL:-http://localhost:8090}
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
+      BREVO_SENDER_EMAIL: ${BREVO_SENDER_EMAIL:-}
+      BREVO_SENDER_NAME: ${BREVO_SENDER_NAME:-Repetitor Platform}
+      NOTIFICATION_TELEGRAM_PROVIDER: ${NOTIFICATION_TELEGRAM_PROVIDER:-disabled}
+      NOTIFICATION_TELEGRAM_BOT_USERNAME: ${NOTIFICATION_TELEGRAM_BOT_USERNAME:-}
+      NOTIFICATION_TELEGRAM_BOT_URL: http://notification-telegram-bot:8000
+      NOTIFICATION_JAVA_TO_BOT_SIGNING_KEY: ${NOTIFICATION_JAVA_TO_BOT_SIGNING_KEY:-}
+    volumes:
+      - ../../.local-docker/jwt_public.pem:/run/keys/identity-public.pem:ro
+    depends_on:
+      identity:
+        condition: service_healthy
+      notification-postgres:
+        condition: service_healthy
+      notification-topics:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--max-time", "5", "http://localhost:8080/actuator/health/readiness"]
+      interval: 5s
+      timeout: 6s
+      start_period: 30s
+      retries: 20
+
+  notification-telegram-bot:
+    profiles: [notification-telegram]
+    build:
+      context: ../../services/notification-telegram-bot
+    restart: unless-stopped
+    environment:
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      NOTIFICATION_SERVICE_URL: http://notification:8080
+      NOTIFICATION_BOT_TO_JAVA_SIGNING_KEY: ${NOTIFICATION_BOT_TO_JAVA_SIGNING_KEY:-}
+      NOTIFICATION_JAVA_TO_BOT_SIGNING_KEY: ${NOTIFICATION_JAVA_TO_BOT_SIGNING_KEY:-}
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health/ready', timeout=2).close()"
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 25s
 
   online-lesson:
     profiles: [lesson]
@@ -476,6 +613,8 @@ volumes:
   assignment_postgres_data:
     <<: *platform-volume
     name: ${REPETITOR_VOLUME_PREFIX:-${COMPOSE_PROJECT_NAME}}_assignment_postgres_data
+  notification_postgres_data:
+    name: ${REPETITOR_VOLUME_PREFIX:-${COMPOSE_PROJECT_NAME}}_notification_postgres_data
   lesson_postgres_data:
     <<: *platform-volume
     name: ${REPETITOR_VOLUME_PREFIX:-${COMPOSE_PROJECT_NAME}}_lesson_postgres_data

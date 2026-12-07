@@ -61,6 +61,8 @@ assignment:
   cursor.key: ${ASSIGNMENT_CURSOR_KEY}
   kafka:
     bootstrap-servers: ${ASSIGNMENT_KAFKA_BOOTSTRAP_SERVERS}
+    outbox-enabled: ${ASSIGNMENT_OUTBOX_ENABLED:false}
+    events-topic: ${ASSIGNMENT_EVENTS_TOPIC:assignment.events.v1}
   storage:
     endpoint: ${ASSIGNMENT_S3_ENDPOINT:}
     bucket: ${ASSIGNMENT_S3_BUCKET:}

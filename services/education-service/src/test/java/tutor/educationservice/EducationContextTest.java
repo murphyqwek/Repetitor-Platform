@@ -60,7 +60,7 @@ class EducationContextTest {
 
     @Test
     void contextLoadsAndFlywayInitializesRealPostgresInUtc() {
-        assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where success", Integer.class)).isEqualTo(12);
+        assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where success", Integer.class)).isEqualTo(13);
         assertThat(jdbc.queryForObject("show timezone", String.class)).isEqualTo("UTC");
         assertThat(jdbc.queryForList("select table_name from information_schema.tables where table_schema='public' order by table_name", String.class))
                 .containsExactly("chat_attachment", "chat_message", "chat_send_receipt", "cleanup_job", "course", "course_student",
@@ -93,7 +93,7 @@ class EducationContextTest {
     }
 
     @Test
-    void upgradesExistingScheduleDatabaseThroughV12() {
+    void upgradesExistingScheduleDatabaseThroughV13() {
         String schema = "education_upgrade";
         var old = Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .schemas(schema).defaultSchema(schema).target("6").load();
@@ -106,10 +106,14 @@ class EducationContextTest {
                     course, java.util.UUID.randomUUID());
             var latest = Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                     .schemas(schema).defaultSchema(schema).load();
-            assertThat(latest.migrate().migrationsExecuted).isEqualTo(6);
+            assertThat(latest.migrate().migrationsExecuted).isEqualTo(7);
             assertThat(latest.migrate().migrationsExecuted).isZero();
             assertThat(jdbc.queryForObject("select title from education_upgrade.course where id = ?", String.class, course)).isEqualTo("Existing");
             assertThat(jdbc.queryForObject("select count(*) from education_upgrade.course_student where course_id = ?", Integer.class, course)).isEqualTo(1);
+            assertThat(jdbc.queryForList("""
+                    select column_name from information_schema.columns
+                    where table_schema = 'education_upgrade' and table_name = 'chat_message'
+                    """, String.class)).contains("announcement");
         } finally {
             jdbc.execute("drop schema if exists education_upgrade cascade");
         }
