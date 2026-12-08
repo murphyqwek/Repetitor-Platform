@@ -37,6 +37,11 @@ class ImportController {
     @GetMapping("/import-sources/fipi/catalog")
     List<FipiCatalog.Resource> fipiCatalog() { return catalog.list(); }
 
+    @PostMapping("/import-sources/math100/run")
+    ResponseEntity<ImportDtos.JobReceipt> runMath100(@RequestHeader("Idempotency-Key") String key) {
+        return accepted(jobs.runMath100(key));
+    }
+
     @GetMapping("/import-configs")
     Page<ImportDtos.ConfigSummary> configs(@RequestParam(required = false) Integer sourceId,
                                           @RequestParam(required = false) Boolean enabled,

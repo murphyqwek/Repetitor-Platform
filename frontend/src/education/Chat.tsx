@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Download, MessageSquare, Paperclip, Send, Trash2, X } from 'lucide-react';
 import type { Profile } from '../api';
 import { Actions, Empty, Feedback, Loading, Modal } from './controls';
-import { type Course, type ChatHistory, type ChatMessage, bytes, clock, describe, download, request, useAction } from './client';
+import { type Course, type ChatHistory, type ChatMessage, EducationError, bytes, clock, describe, download, request, useAction } from './client';
 
 type Upload = { attachmentId: string; fileName: string; contentType: string; sizeBytes: number };
 type Command = { clientMessageId: string; text: string | null; attachmentIds: string[]; mode: Course['chatMode'] };
@@ -26,6 +26,7 @@ export function Chat({ course, user, manage }: { course: Course; user: Profile; 
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [connected, setConnected] = useState(false);
+  const [canSendMessages, setCanSendMessages] = useState<boolean>();
   const [historyError, setHistoryError] = useState('');
   const [text, setText] = useState('');
   const [files, setFiles] = useState<Upload[]>([]);
@@ -40,7 +41,7 @@ export function Chat({ course, user, manage }: { course: Course; user: Profile; 
   const upload = useAction();
   const older = useAction();
   const moderation = useAction();
-  const canWrite = manage || !announcements;
+  const canWrite = manage || (!announcements && canSendMessages === true);
 
   useEffect(() => {
     let current = true;
@@ -54,6 +55,7 @@ export function Chat({ course, user, manage }: { course: Course; user: Profile; 
       try {
         const page = await request<ChatHistory>(historyPath, 'GET', undefined, abort.signal);
         if (!current || version !== historyVersion.current) return;
+        setCanSendMessages(page.canSendMessages);
         setMessages((buffer || []).reduce(update, page.messages).filter(message => !tombstones.current.has(message.id)));
         setCursor(page.nextCursor);
         setHistoryError('');
@@ -110,8 +112,22 @@ export function Chat({ course, user, manage }: { course: Course; user: Profile; 
     });
   }
 
+  async function write<T>(writePath: string, value: unknown) {
+    try {
+      return await request<T>(writePath, 'POST', value);
+    } catch (failure) {
+      if (!manage && failure instanceof EducationError && failure.code === 'CHAT_SEND_FORBIDDEN') {
+        historyVersion.current++;
+        pending.current = null;
+        setCanSendMessages(false);
+        setSync(version => version + 1);
+      }
+      throw failure;
+    }
+  }
+
   function addFiles(selected: FileList | null) {
-    if (!selected?.length) return;
+    if (!canWrite || !selected?.length) return;
     pending.current = null;
     void upload.run(async () => {
       if (selected.length + files.length > 5) throw new Error('К одному сообщению можно прикрепить до пяти файлов.');
@@ -122,7 +138,7 @@ export function Chat({ course, user, manage }: { course: Course; user: Profile; 
       for (const file of Array.from(selected)) {
         const form = new FormData();
         form.set('file', file);
-        const result = await request<Upload>(`${path}/attachments?mode=${mode}`, 'POST', form);
+        const result = await write<Upload>(`${path}/attachments?mode=${mode}`, form);
         setFiles(current => [...current, result]);
       }
     }).finally(() => { if (picker.current) picker.current.value = ''; });
@@ -136,7 +152,7 @@ export function Chat({ course, user, manage }: { course: Course; user: Profile; 
     };
     pending.current = command;
     void send.run(async () => {
-      await request<{ messageId: string }>(stream, 'POST', command);
+      await write<{ messageId: string }>(stream, command);
       pending.current = null;
       setText('');
       setFiles([]);
@@ -195,7 +211,9 @@ export function Chat({ course, user, manage }: { course: Course; user: Profile; 
           disabled={send.busy || upload.busy || (!text.trim() && !files.length)}><Send /><span>{announcements ? 'Опубликовать' : 'Отправить'}</span></button>
       </div>
       {upload.busy && <small className="edu-muted" role="status">Загрузка вложений…</small>}
-    </form> : <p className="edu-compose edu-muted">Объявления публикует преподаватель.</p>}
+    </form> : canSendMessages === false ?
+      <p className="edu-compose edu-muted edu-chat-restriction" role="status">Вам ограничили возможность писать в этом чате</p>
+      : announcements && <p className="edu-compose edu-muted">Объявления публикует преподаватель.</p>}
     {remove && <Modal title="Удалить сообщение?" close={() => setRemove(undefined)}>
       <p>Сообщение и его вложения пропадут из чата.</p><Feedback message={moderation.error} />
       <Actions><button className="edu-button" onClick={() => setRemove(undefined)}>Отмена</button>

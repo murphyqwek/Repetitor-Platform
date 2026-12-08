@@ -17,18 +17,20 @@ import tutor.educationservice.security.Role;
 @Service
 class ChatHistory {
     record Settings(ChatMode mode) {}
-    record Page(List<ChatMessage> messages, String nextCursor, boolean hasMore) {}
+    record Page(List<ChatMessage> messages, String nextCursor, boolean hasMore, boolean canSendMessages) {}
 
     private final CourseService courses;
     private final JdbcTemplate jdbc;
     private final CursorCodec cursors;
     private final ChatAttachments attachments;
+    private final ChatAccess access;
 
-    ChatHistory(CourseService courses, JdbcTemplate jdbc, CursorCodec cursors, ChatAttachments attachments) {
+    ChatHistory(CourseService courses, JdbcTemplate jdbc, CursorCodec cursors, ChatAttachments attachments, ChatAccess access) {
         this.courses = courses;
         this.jdbc = jdbc;
         this.cursors = cursors;
         this.attachments = attachments;
+        this.access = access;
     }
 
     public Settings settings(UUID course) { return new Settings(courses.get(course).chatMode()); }
@@ -41,7 +43,7 @@ class ChatHistory {
 
     @Transactional(readOnly = true)
     public Page messages(UUID course, ChatMode mode, Integer requestedLimit, String before) {
-        courses.get(course);
+        var visible = courses.get(course);
         int limit = CursorCodec.limit(requestedLimit, 50);
         boolean announcement = mode == ChatMode.ANNOUNCEMENTS;
         String binding = "chat:v1:" + course + (announcement ? ":announcements" : "");
@@ -56,7 +58,7 @@ class ChatHistory {
         var messages = rows.subList(0, Math.min(limit, rows.size()));
         var last = more ? messages.get(messages.size() - 1) : null;
         String next = last == null ? null : cursors.encode(new CursorCodec.Position(last.createdAt(), last.id()), binding);
-        return new Page(attachments.populate(course, messages), next, more);
+        return new Page(attachments.populate(course, messages), next, more, access.canSendMessages(course, visible.teacherId()));
     }
 
     static ChatMessage message(ResultSet row) throws SQLException {

@@ -72,12 +72,14 @@ export function Schedule({ courseId, manage = false }: { courseId?: string; mana
               <button className="edu-text-button edu-danger-text" onClick={() => setPlan({ kind: 'cancel', lesson })}>Отменить</button>
             </div>}
           </div>)}
-        {manage && <button className="edu-primary" onClick={() => setPlan({ kind: 'lesson', date: selected })}><Plus />Добавить занятие</button>}
+        {manage && <div className="edu-inline edu-agenda-actions">
+          <button className="edu-primary" onClick={() => setPlan({ kind: 'lesson', date: selected })}><Plus />Добавить занятие</button>
+          <button className="edu-button" onClick={() => setPlan({ kind: 'series', date: selected })}><Repeat2 />Добавить серию</button>
+        </div>}
       </aside>
     </div>
     {manage && <div className="edu-series">
-      <div className="edu-section-bar"><h2>Регулярные занятия</h2>
-        <button className="edu-button" onClick={() => setPlan({ kind: 'series', date: selected })}><Repeat2 />Добавить серию</button></div>
+      <div className="edu-section-bar"><h2>Регулярные занятия</h2></div>
       {series.loading ? <Loading /> : series.data?.items.length === 0 ? <p className="edu-muted">Регулярных занятий пока нет.</p> :
         series.data?.items.map(item => <div className="edu-row" key={item.id}><Repeat2 />
           <div className="edu-grow"><strong>{item.weekdays.map(day => week[day - 1]).join(', ')} · {item.startTime.slice(0, 5)}</strong>

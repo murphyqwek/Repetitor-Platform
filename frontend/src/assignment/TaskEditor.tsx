@@ -2,6 +2,10 @@
 
 import { useState, type FormEvent } from 'react';
 import Markdown, { defaultUrlTransform } from 'react-markdown';
+import remarkMath from 'remark-math';
+import rehypeKatex from 'rehype-katex';
+import { visit } from 'unist-util-visit';
+import type { Root } from 'hast';
 import { Feedback, Field, Loading, Modal } from '../education/controls';
 import { useAction } from '../education/client';
 import { answerNames, assignment, assignmentLink, formString, type AnswerOption, type AnswerType,
@@ -12,8 +16,24 @@ type Match = { id: string; key: string; value: string };
 type ExamPosition = TaskDetail['examPositions'][number];
 const imagePattern = /!\[([^\]]*)\]\(attachment:([a-f0-9-]{36})\)/gi;
 
+function math100Code() {
+  return (tree: Root) => {
+    visit(tree, 'element', (node, _index, parent) => {
+      if (node.tagName !== 'code' || (parent?.type === 'element' && parent.tagName === 'pre')) return;
+      const child = node.children[0];
+      if (node.children.length !== 1 || child.type !== 'text') return;
+      // Math100 stores delimited LaTeX inside Markdown code spans.
+      const formula = /^(?:\\\(([\s\S]+)\\\)|\\\[([\s\S]+)\\\])$/.exec(child.value);
+      if (!formula) return;
+      node.properties.className = [formula[1] === undefined ? 'math-display' : 'math-inline'];
+      child.value = formula[1] ?? formula[2];
+    });
+  };
+}
+
 export function TaskText({ text, images = [] }: { text: string; images?: TaskImage[] }) {
   return <div className="edu-task-text"><Markdown skipHtml
+    remarkPlugins={[remarkMath]} rehypePlugins={[math100Code, [rehypeKatex, { trust: false, maxExpand: 1000, maxSize: 20 }]]}
     urlTransform={(url, property) => {
       if (property !== 'src') return defaultUrlTransform(url);
       const attachment = /^attachment:([a-f0-9-]{36})$/i.exec(url)?.[1]?.toLowerCase();

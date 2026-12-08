@@ -47,6 +47,9 @@ class ImportConfigs {
     public ImportDtos.Source toggle(int id, boolean enabled) {
         var row = lockSource(id);
         if (enabled && "FIPI".equals(row.code)) throw conflict("IMPORT_SOURCE_DISABLED", "FIPI import is paused");
+        if (!enabled && ("FILE".equals(row.code) || Math100Imports.CODE.equals(row.code))) {
+            throw conflict("IMPORT_SOURCE_ALWAYS_ENABLED", "File and Math100 imports are always enabled");
+        }
         row.enabled = enabled;
         return sourceView(row);
     }

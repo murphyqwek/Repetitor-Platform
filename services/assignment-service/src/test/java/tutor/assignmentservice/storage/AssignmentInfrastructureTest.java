@@ -584,6 +584,17 @@ class AssignmentInfrastructureTest {
     }
 
     @Test
+    void fileAndMath100ImportSourcesCannotBeDisabled() throws Exception {
+        UUID admin = UUID.randomUUID();
+        for (String code : List.of("FILE", "MATH100")) {
+            int source = db.queryForObject("select id from import_source where code = ?", Integer.class, code);
+            var error = bankApi("PATCH", "/import-sources/" + source, admin, "ADMIN", Map.of("enabled", false), 409);
+            assertThat(error.path("code").asString()).isEqualTo("IMPORT_SOURCE_ALWAYS_ENABLED");
+            assertThat(db.queryForObject("select enabled from import_source where id = ?", Boolean.class, source)).isTrue();
+        }
+    }
+
+    @Test
     void adminImportRunsInBackgroundWithPartialResultsAndKeepsSourceIdentity() throws Exception {
         UUID admin = UUID.randomUUID(), teacher = UUID.randomUUID();
         int sourceId = db.queryForObject("select id from import_source where code = 'FILE'", Integer.class);

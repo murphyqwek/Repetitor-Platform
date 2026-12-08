@@ -20,14 +20,23 @@ class ChatAccess {
     }
 
     Role writer(UUID courseId, ChatMode mode) {
+        var role = writerRole(courseId, courses.visibleForUpdate(courseId).teacherId(), mode);
+        if (role != null) return role;
+        throw new ApiException(HttpStatus.FORBIDDEN, "CHAT_SEND_FORBIDDEN", "Sending chat messages is forbidden");
+    }
+
+    boolean canSendMessages(UUID courseId, UUID teacherId) {
+        return writerRole(courseId, teacherId, ChatMode.NORMAL) != null;
+    }
+
+    private Role writerRole(UUID courseId, UUID teacherId, ChatMode mode) {
         var user = CurrentUser.get();
-        var course = courses.visibleForUpdate(courseId);
         if (user.roles().contains(Role.ADMIN)) return Role.ADMIN;
-        if (user.roles().contains(Role.TEACHER) && user.id().equals(course.teacherId())) return Role.TEACHER;
+        if (user.roles().contains(Role.TEACHER) && user.id().equals(teacherId)) return Role.TEACHER;
         if (mode == ChatMode.NORMAL && user.roles().contains(Role.STUDENT)
                 && Boolean.TRUE.equals(jdbc.queryForObject("""
                         select exists(select 1 from course_student where course_id = ? and student_id = ? and can_send_messages)
                         """, Boolean.class, courseId, user.id()))) return Role.STUDENT;
-        throw new ApiException(HttpStatus.FORBIDDEN, "CHAT_SEND_FORBIDDEN", "Sending chat messages is forbidden");
+        return null;
     }
 }

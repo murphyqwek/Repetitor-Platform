@@ -38,7 +38,7 @@ class ImportJobs {
 
     @Transactional
     public ImportDtos.JobReceipt run(UUID configId, String key) {
-        String command = command("run", configId, key);
+        String command = command("run:" + configId, key);
         var existing = jobs.findByCommandKey(command);
         if (existing.isPresent()) return receipt(existing.get());
         var config = configs.lockConfig(configId);
@@ -46,8 +46,15 @@ class ImportJobs {
     }
 
     @Transactional
+    public ImportDtos.JobReceipt runMath100(String key) {
+        String command = command("run-math100", key);
+        var source = configs.source(Math100Imports.CODE);
+        return enqueue(source.id, null, "{}", command, null, CurrentUser.get().id());
+    }
+
+    @Transactional
     public ImportDtos.JobReceipt retry(UUID jobId, String key) {
-        String command = command("retry", jobId, key);
+        String command = command("retry:" + jobId, key);
         var existing = jobs.findByCommandKey(command);
         if (existing.isPresent()) return receipt(existing.get());
         var old = get(jobId);
@@ -136,9 +143,9 @@ class ImportJobs {
 
     private Instant now() { return clock.instant().truncatedTo(ChronoUnit.MICROS); }
 
-    private static String command(String operation, UUID id, String key) {
+    private static String command(String scope, String key) {
         if (key == null || !key.matches("[A-Za-z0-9._:-]{1,100}")) throw ImportConfigs.bad("Invalid Idempotency-Key");
-        return operation + ":" + id + ":" + key;
+        return scope + ":" + key;
     }
 
     private static ImportDtos.JobReceipt receipt(ImportJob job) {

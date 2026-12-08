@@ -103,9 +103,18 @@ class ChatSocketSessions {
 
     @TransactionalEventListener
     public void membershipRemoved(EnrollmentService.Excluded event) {
+        closeMemberSessions(event.courseId(), event.studentId());
+    }
+
+    @TransactionalEventListener
+    public void chatPermissionChanged(EnrollmentService.ChatPermissionChanged event) {
+        closeMemberSessions(event.courseId(), event.studentId());
+    }
+
+    private void closeMemberSessions(UUID courseId, UUID studentId) {
         sessions.forEach((id, session) -> {
-            if (session.jwt != null && session.jwt.getSubject().equals(event.studentId().toString())
-                    && session.courses.containsValue(event.courseId())) close(id);
+            if (session.jwt != null && session.jwt.getSubject().equals(studentId.toString())
+                    && session.courses.containsValue(courseId)) close(id);
         });
     }
 

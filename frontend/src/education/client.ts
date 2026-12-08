@@ -17,7 +17,7 @@ export type Folder = { id: string; name: string; parentId: string | null };
 export type LibraryContents = { folders: Folder[]; files: Material[] };
 export type ChatAttachment = { id: string; fileName: string; contentType: string; sizeBytes: number; downloadUrl: string };
 export type ChatMessage = { id: string; text: string | null; author: { id: string; displayName: string; role: string }; createdAt: string; announcement: boolean; attachments: ChatAttachment[] };
-export type ChatHistory = { messages: ChatMessage[]; nextCursor: string | null; hasMore: boolean };
+export type ChatHistory = { messages: ChatMessage[]; nextCursor: string | null; hasMore: boolean; canSendMessages: boolean };
 export type Conflict = { subjectType: string; startsAt: string; endsAt: string };
 
 const rest = '/education-api/data';

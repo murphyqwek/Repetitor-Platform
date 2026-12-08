@@ -28,7 +28,7 @@ export function Assignments({ user }: { user: Profile }) {
       <button aria-pressed={section === 'catalog'} onClick={() => setSection('catalog')}>Экзамены и темы</button>
       {admin && <button aria-pressed={section === 'imports'} onClick={() => setSection('imports')}>Импорт</button>}
     </nav>
-    {section === 'imports' ? admin && subjects.data && <TaskImports subjects={subjects.data} /> : <>
+    {section === 'imports' ? admin && <TaskImports /> : <>
       <Feedback message={subjects.error} />
       {subjects.loading && <Loading />}
       {subjects.data && (section === 'bank' ? <TaskBank user={user} subjects={subjects.data} />
@@ -58,7 +58,7 @@ function TaskBank({ user, subjects }: { user: Profile; subjects: Subject[] }) {
       const byNumber = (task: Task) => Number(task.source?.externalKey.split(':').at(-1) || 0);
       const ordered = filters.variant ? [...items].sort((a, b) => byNumber(a) - byNumber(b)) : items;
       return ordered.map(task => <div key={task.id} className="edu-row">
-      <div className="edu-grow"><button className="edu-row-title" onClick={() => setSelected(task.id)}>{task.statement.slice(0, 130)}</button>
+      <div className="edu-grow"><div className="edu-task-preview"><TaskText text={task.statement} /></div>
         <small>{subjects.find(subject => subject.id === task.subjectId)?.name} · {answerNames[task.answerType]} · {task.maxScore} баллов
           {task.source && ` · ${taskSourceNames[task.source.code] ?? task.source.code}`}</small></div>
       <button className="edu-button" onClick={() => setSelected(task.id)}>Открыть</button>

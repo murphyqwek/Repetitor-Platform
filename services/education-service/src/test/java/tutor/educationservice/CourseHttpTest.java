@@ -639,18 +639,31 @@ class CourseHttpTest {
         UUID course = seed(TEACHER, "Курс", "ACTIVE");
         assertThat(enroll(course, STUDENT, ADMIN).statusCode()).isEqualTo(201);
         var path = studentsPath(course) + "/" + STUDENT;
-        var banned = request("PATCH", path + "/chat-permissions", TEACHER, Map.of("canSendMessages", false));
-        assertThat(banned.statusCode()).as(banned.body()).isEqualTo(200);
-        assertThat(json(banned).propertyStream().map(Map.Entry::getKey).toList()).containsExactlyInAnyOrder("studentId", "canSendMessages");
-        assertThat(json(banned).path("canSendMessages").asBoolean()).isFalse();
+        String chat = "/api/v1/courses/" + course + "/chat/messages";
+        assertThat(json(get(STUDENT, chat)).path("canSendMessages").asBoolean()).isTrue();
+        try (var member = stomp(STUDENT)) {
+            member.subscribe("course", "/topic/courses/" + course + "/chat");
+            member.subscribe("response", "/user/queue/chat.responses");
+            member.send(course.toString(), "{}");
+            assertThat(member.event().path("code").asString()).isEqualTo("INVALID_MESSAGE");
+            var banned = request("PATCH", path + "/chat-permissions", TEACHER, Map.of("canSendMessages", false));
+            assertThat(banned.statusCode()).as(banned.body()).isEqualTo(200);
+            assertThat(json(banned).propertyStream().map(Map.Entry::getKey).toList()).containsExactlyInAnyOrder("studentId", "canSendMessages");
+            assertThat(json(banned).path("canSendMessages").asBoolean()).isFalse();
+            assertThat(member.closeStatus()).isEqualTo(1008);
+        }
         assertThat(json(get(TEACHER, studentsPath(course))).path("items").get(0).path("canSendMessages").asBoolean()).isFalse();
         assertThat(get(STUDENT, "/api/v1/courses/" + course).statusCode()).isEqualTo(200);
+        var history = get(STUDENT, chat);
+        assertThat(history.statusCode()).as(history.body()).isEqualTo(200);
+        assertThat(json(history).path("canSendMessages").asBoolean()).isFalse();
         assertThat(request("DELETE", path, TEACHER, null).statusCode()).isEqualTo(204);
         assertProblem(request("PATCH", path + "/chat-permissions", ADMIN, Map.of("canSendMessages", true)), 404, "NOT_FOUND");
         when(clock.instant()).thenReturn(NOW.plusSeconds(10));
         var again = enroll(course, STUDENT, TEACHER);
         assertThat(again.statusCode()).isEqualTo(201);
         assertThat(json(again).path("canSendMessages").asBoolean()).isTrue();
+        assertThat(json(get(STUDENT, chat)).path("canSendMessages").asBoolean()).isTrue();
         assertThat(json(again).path("enrolledAt").asString()).isEqualTo("2026-11-20T10:00:10.123456Z");
     }
 

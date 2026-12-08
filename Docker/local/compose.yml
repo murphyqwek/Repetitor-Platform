@@ -79,8 +79,18 @@ services:
       ASSIGNMENT_IDENTITY_SIGNING_KEY: ${ASSIGNMENT_IDENTITY_SIGNING_KEY:?set ASSIGNMENT_IDENTITY_SIGNING_KEY in .env}
       NOTIFICATION_IDENTITY_SIGNING_KEY: ${NOTIFICATION_IDENTITY_SIGNING_KEY:-}
     volumes:
-      - ../../.local-docker/jwt_private.pem:/run/keys/jwt_private.pem:ro
-      - ../../.local-docker/jwt_public.pem:/run/keys/jwt_public.pem:ro
+      - type: bind
+        source: ${LOCAL_DOCKER_JWT_PRIVATE_KEY_FILE:-../../.local-docker/jwt_private.pem}
+        target: /run/keys/jwt_private.pem
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${LOCAL_DOCKER_JWT_PUBLIC_KEY_FILE:-../../.local-docker/jwt_public.pem}
+        target: /run/keys/jwt_public.pem
+        read_only: true
+        bind:
+          create_host_path: false
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:
@@ -175,7 +185,12 @@ services:
       EDUCATION_S3_ACCESS_KEY: ${EDUCATION_S3_ACCESS_KEY:?set EDUCATION_S3_ACCESS_KEY in .env}
       EDUCATION_S3_SECRET_KEY: ${EDUCATION_S3_SECRET_KEY:?set EDUCATION_S3_SECRET_KEY in .env}
     volumes:
-      - ../../.local-docker/jwt_public.pem:/run/keys/identity-public.pem:ro
+      - type: bind
+        source: ${LOCAL_DOCKER_JWT_PUBLIC_KEY_FILE:-../../.local-docker/jwt_public.pem}
+        target: /run/keys/identity-public.pem
+        read_only: true
+        bind:
+          create_host_path: false
     ports:
       - "127.0.0.1:8081:8080"
     depends_on:
@@ -255,7 +270,12 @@ services:
       ASSIGNMENT_OUTBOX_ENABLED: ${ASSIGNMENT_OUTBOX_ENABLED:-true}
       ASSIGNMENT_EVENTS_TOPIC: ${ASSIGNMENT_EVENTS_TOPIC:-assignment.events.v1}
     volumes:
-      - ../../.local-docker/jwt_public.pem:/run/keys/identity-public.pem:ro
+      - type: bind
+        source: ${LOCAL_DOCKER_JWT_PUBLIC_KEY_FILE:-../../.local-docker/jwt_public.pem}
+        target: /run/keys/identity-public.pem
+        read_only: true
+        bind:
+          create_host_path: false
     ports:
       - "127.0.0.1:${ASSIGNMENT_PORT:-8082}:8080"
     depends_on:
@@ -424,7 +444,12 @@ services:
       NOTIFICATION_TELEGRAM_BOT_URL: http://notification-telegram-bot:8000
       NOTIFICATION_JAVA_TO_BOT_SIGNING_KEY: ${NOTIFICATION_JAVA_TO_BOT_SIGNING_KEY:-}
     volumes:
-      - ../../.local-docker/jwt_public.pem:/run/keys/identity-public.pem:ro
+      - type: bind
+        source: ${LOCAL_DOCKER_JWT_PUBLIC_KEY_FILE:-../../.local-docker/jwt_public.pem}
+        target: /run/keys/identity-public.pem
+        read_only: true
+        bind:
+          create_host_path: false
     depends_on:
       identity:
         condition: service_healthy

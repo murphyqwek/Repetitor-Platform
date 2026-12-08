@@ -3,18 +3,17 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { request, useAction, useCursorPage } from '../education/client';
 import { Actions, CursorButtons, Feedback, Field, Loading, Modal } from '../education/controls';
-import { assignment, assignmentPath, useAssignment, type Subject } from './client';
+import { assignment, assignmentPath, useAssignment } from './client';
 import { CursorList } from './controls';
-import { LarinImport } from './LarinImport';
 
-type Source = { id: number; code: string; name: string; enabled: boolean };
+type Source = { id: number; code: string; name: string };
 type ConfigSummary = {
   id: string; sourceId: number; subjectId: number | null; name: string;
   cronExpression: string | null; enabled: boolean; nextRunAt: string | null;
 };
 type Config = ConfigSummary & { config: { tasks: unknown[] | null; math100Topic?: string | null } };
 type Job = {
-  id: string; configId: string; sourceId: number; status: keyof typeof statuses; createdAt: string;
+  id: string; sourceId: number; status: keyof typeof statuses; createdAt: string;
   processedCount: number; createdCount: number; updatedCount: number; skippedCount: number; failedCount: number;
   errorCode: string | null;
 };
@@ -24,23 +23,57 @@ const statuses = {
   PENDING: 'В очереди', PROCESSING: 'В работе', COMPLETED: 'Готово',
   COMPLETED_WITH_ERRORS: 'Готово с ошибками', FAILED: 'Сбой',
 };
+const importErrorMessages: Record<string, string> = {
+  MATH100_IMPORT_FAILED: 'Не удалось подготовить задания из Math100.',
+  MATH100_TOPIC_NOT_FOUND: 'Указанная тема не найдена в каталоге Math100.',
+  IMPORT_SOURCE_DISABLED: 'Импорт из этого источника приостановлен.',
+  INTERRUPTED: 'Импорт прервался до завершения.',
+  INVALID_TASK_FORMAT: 'Задание не соответствует формату импорта.',
+  INVALID_REQUEST: 'Данные задания не прошли проверку.',
+  INVALID_ANSWER_FORMAT: 'Некорректный формат ответа на задание.',
+  INVALID_SCORE: 'Максимальный балл за задание должен быть от 1 до 100.',
+  EXAM_POSITION_MISMATCH: 'Позиция экзамена не подходит к предмету или типу проверки задания.',
+  ATTACHMENT_LIMIT_EXCEEDED: 'Изображения задания превышают лимит в 50 МБ.',
+  TASK_WRITE_FAILED: 'Не удалось сохранить задание.',
+};
+const math100ErrorDetails = [
+  ['Could not load Math100 page ', 'Не удалось загрузить страницу Math100 '],
+  ['Math100 task content was not found at ', 'На странице Math100 не найдено условие задания '],
+  ['No Math100 tasks in topic ', 'В Math100 не найдены задания по теме '],
+  ['Duplicate Math100 task ', 'В Math100 повторяется задание '],
+  ['Empty Math100 task ', 'У задания Math100 отсутствует условие '],
+  ['Math100 catalog has no topics', 'В каталоге Math100 не найдены темы'],
+  ['Unexpected Math100 task link', 'В каталоге Math100 обнаружена некорректная ссылка на задание'],
+] as const;
+
+function importErrorMessage(error: ImportError) {
+  if (error.errorCode === 'MATH100_IMPORT_FAILED') {
+    const detail = math100ErrorDetails.find(([prefix]) => error.message.startsWith(prefix));
+    if (detail) return `${detail[1]}${error.message.slice(detail[0].length)}.`;
+  }
+  return importErrorMessages[error.errorCode] ?? 'Не удалось обработать данные импорта.';
+}
+
+const mathematicsSubjectId = 1;
 const date = new Intl.DateTimeFormat('ru', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Moscow' });
-export function TaskImports({ subjects }: { subjects: Subject[] }) {
+export function TaskImports() {
   const sources = useAssignment<{ items: Source[] }>('/import-sources');
   const configs = useCursorPage<ConfigSummary>(assignmentPath('/import-configs'));
   const jobs = useCursorPage<Job>(assignmentPath('/import-jobs'));
-  const [editing, setEditing] = useState<Config | 'new' | 'math100'>();
-  const [subjectId, setSubjectId] = useState(0);
-  const [larin, setLarin] = useState(false);
+  const [editing, setEditing] = useState<{ sourceId: number; config?: Config }>();
   const [removing, setRemoving] = useState<ConfigSummary>();
   const [selected, setSelected] = useState<Job>();
   const action = useAction();
   const keys = useRef(new Map<string, string>());
-  const list = sources.data?.items ?? [];
-  const larinEnabled = list.some(source => source.code === 'LARIN' && source.enabled);
+  const list = sources.data?.items.filter(source => source.code === 'FILE' || source.code === 'MATH100') ?? [];
+  const fileSource = list.find(source => source.code === 'FILE');
   const math100Source = list.find(source => source.code === 'MATH100');
-  const polling = jobs.data?.items.some(job => job.status === 'PENDING' || job.status === 'PROCESSING')
-    || configs.data?.items.some(config => config.enabled);
+  const editingSource = list.find(source => source.id === editing?.sourceId);
+  const configItems = configs.data?.items.filter(config => config.subjectId === mathematicsSubjectId
+    && list.some(source => source.id === config.sourceId));
+  const jobItems = jobs.data?.items.filter(job => list.some(source => source.id === job.sourceId));
+  const polling = jobItems?.some(job => job.status === 'PENDING' || job.status === 'PROCESSING')
+    || configItems?.some(config => config.enabled);
   const reloadJobs = jobs.reload;
 
   useEffect(() => {
@@ -64,45 +97,26 @@ export function TaskImports({ subjects }: { subjects: Subject[] }) {
     {(sources.loading || configs.loading) && <Loading />}
     <section className="edu-panel">
       <div className="edu-section-bar"><h2>Импорт заданий</h2></div>
-      <div className="edu-form-stack">
-        <Field label="Предмет импорта"><select value={subjectId} onChange={event => setSubjectId(Number(event.target.value))}>
-          <option value={0}>Выберите предмет</option>
-          {subjects.map(subject => <option key={subject.id} value={subject.id}>{subject.name}</option>)}
-        </select></Field>
-        <div className="edu-inline">
-          <button className="edu-primary" disabled={subjectId !== 1 || !larinEnabled}
-            onClick={() => setLarin(true)}>Импортировать вариант Ларина</button>
-          <button className="edu-button" disabled={!subjectId || !list.length}
-            onClick={() => setEditing('new')}>Загрузить задачи из JSON</button>
-          <button className="edu-button" disabled={subjectId !== 1 || !math100Source?.enabled}
-            onClick={() => setEditing('math100')}>Настроить импорт Math100</button>
-        </div>
-        {subjectId !== 0 && subjectId !== 1 && <p className="edu-muted">Варианты Ларина доступны по математике.</p>}
+      <div className="edu-inline">
+        <button className="edu-primary" disabled={!fileSource}
+          onClick={() => fileSource && setEditing({ sourceId: fileSource.id })}>Загрузить задачи из JSON</button>
+        <button className="edu-button" disabled={!math100Source}
+          onClick={() => math100Source && setEditing({ sourceId: math100Source.id })}>Настроить импорт Math100</button>
+        <button className="edu-primary" disabled={!math100Source || action.busy} title="Импортировать все темы Math100"
+          onClick={() => enqueue('/import-sources/math100/run')}>Запустить парсинг Math100</button>
       </div>
     </section>
-    {sources.data && <details className="edu-panel edu-disclosure">
-      <summary>Источники импорта</summary>
-      {list.map(source => <div key={source.id} className="edu-row">
-        <div className="edu-grow"><strong>{source.name}</strong><small>{source.enabled ? 'Включён' : 'Выключен'}</small></div>
-        <button className="edu-button" disabled={action.busy} onClick={() => void action.run(async () => {
-          await assignment(`/import-sources/${source.id}`, 'PATCH', { enabled: !source.enabled });
-          sources.reload();
-        })}>{source.enabled ? 'Выключить' : 'Включить'}</button>
-      </div>)}
-    </details>}
     <section className="edu-panel">
       <div className="edu-section-bar"><h2>Наборы задач</h2></div>
-      {configs.data?.items.length === 0 && <p className="edu-muted">Наборов пока нет</p>}
-      {configs.data?.items.map(config => <div className="edu-row" key={config.id}>
+      {sources.data && configItems?.length === 0 && <p className="edu-muted">Наборов пока нет</p>}
+      {configItems?.map(config => <div className="edu-row" key={config.id}>
         <div className="edu-grow"><strong>{config.name}</strong><small>
-          {subjects.find(subject => subject.id === config.subjectId)?.name}
-          {config.subjectId && ' · '}
           {config.nextRunAt ? `Следующий запуск: ${date.format(new Date(config.nextRunAt))}` : 'Ручной запуск'}
         </small></div>
-        <button className="edu-primary" disabled={action.busy || !list.find(source => source.id === config.sourceId)?.enabled}
+        <button className="edu-primary" disabled={action.busy}
           onClick={() => enqueue(`/import-configs/${config.id}/run`)}>Запустить</button>
         <button className="edu-button" disabled={action.busy} onClick={() => void action.run(async () =>
-          setEditing(await assignment<Config>(`/import-configs/${config.id}`)))}>Изменить</button>
+          setEditing({ sourceId: config.sourceId, config: await assignment<Config>(`/import-configs/${config.id}`) }))}>Изменить</button>
         <button className="edu-button" disabled={action.busy} onClick={() => setRemoving(config)}>Удалить</button>
       </div>)}
       <CursorButtons previous={configs.previous} next={configs.next} loading={configs.loading} />
@@ -110,25 +124,19 @@ export function TaskImports({ subjects }: { subjects: Subject[] }) {
     <section className="edu-panel">
       <div className="edu-section-bar"><h2>Запуски импорта</h2><button className="edu-button" onClick={jobs.reload}>Обновить</button></div>
       {jobs.loading && <Loading />}
-      {jobs.data?.items.length === 0 && <p className="edu-muted">Запусков пока нет</p>}
-      {jobs.data?.items.map(job => <div className="edu-row" key={job.id}>
+      {sources.data && jobItems?.length === 0 && <p className="edu-muted">Запусков пока нет</p>}
+      {jobItems?.map(job => <div className="edu-row" key={job.id}>
         <div className="edu-grow"><strong>{[statuses[job.status], list.find(source => source.id === job.sourceId)?.name].filter(Boolean).join(' · ')}</strong>
           <small>{date.format(new Date(job.createdAt))} · Создано {job.createdCount} · Обновлено {job.updatedCount}
-            {' · '}Пропущено {job.skippedCount} · Ошибок {job.failedCount}</small></div>
+            {' · '}Пропущено {job.skippedCount} · Ошибок {job.failedCount + Number(Boolean(job.errorCode))}</small></div>
         {(job.failedCount > 0 || job.errorCode) && <button className="edu-button" onClick={() => setSelected(job)}>Ошибки</button>}
         {(job.status === 'COMPLETED_WITH_ERRORS' || job.status === 'FAILED') &&
-          <button className="edu-button" disabled={action.busy || !list.find(source => source.id === job.sourceId)?.enabled}
+          <button className="edu-button" disabled={action.busy}
             onClick={() => enqueue(`/import-jobs/${job.id}/retry`)}>Повторить</button>}
       </div>)}
       <CursorButtons previous={jobs.previous} next={jobs.next} loading={jobs.loading} />
     </section>
-    {larin && <LarinImport subjectId={subjectId} close={() => setLarin(false)} saved={() => {
-      setLarin(false);
-      configs.reset();
-      jobs.reset();
-    }} />}
-    {editing && <ConfigEditor config={typeof editing === 'object' ? editing : undefined} sources={list} subjects={subjects}
-      initialSubject={subjectId} initialSource={editing === 'math100' ? math100Source?.id : undefined}
+    {editing && editingSource && <ConfigEditor config={editing.config} source={editingSource}
       close={() => setEditing(undefined)} saved={() => { setEditing(undefined); configs.reset(); }} />}
     {removing && <Modal title="Удалить набор?" close={() => setRemoving(undefined)}>
       <p>{removing.name}</p><Feedback message={action.error} />
@@ -141,22 +149,19 @@ export function TaskImports({ subjects }: { subjects: Subject[] }) {
     {selected && <Modal title="Ошибки импорта" close={() => setSelected(undefined)}>
       <CursorList<ImportError> path={`/import-jobs/${selected.id}/errors`} empty="Подробностей пока нет.">{rows =>
         rows.map(error => <div key={error.id} className="edu-row"><div className="edu-grow">
-          <strong>{error.externalKey || error.errorCode}</strong><small>{error.message}</small>
+          <strong>{importErrorMessage(error)}</strong>
+          <small>{error.errorCode}{error.externalKey && ` · Задание ${error.externalKey}`}</small>
         </div></div>)}</CursorList>
     </Modal>}
   </>;
 }
 
-function ConfigEditor({ config, sources, subjects, initialSubject, initialSource, close, saved }: {
-  config?: Config; sources: Source[]; subjects: Subject[]; initialSubject: number; initialSource?: number;
+function ConfigEditor({ config, source, close, saved }: {
+  config?: Config; source: Source;
   close: () => void; saved: () => void;
 }) {
   const action = useAction();
-  const fixedSource = config?.sourceId ?? initialSource;
-  const allowed = sources.filter(source => fixedSource ? source.id === fixedSource : !['LARIN', 'MATH100'].includes(source.code));
-  const [sourceId, setSourceId] = useState(fixedSource || allowed.find(source => source.code === 'FILE')?.id || allowed[0]?.id || 0);
-  const math100 = allowed.some(source => source.id === sourceId && source.code === 'MATH100');
-  const [subjectId, setSubjectId] = useState(config?.subjectId ?? initialSubject);
+  const math100 = source.code === 'MATH100';
   const [name, setName] = useState(config?.name || (math100 ? 'Math100' : ''));
   const [content, setContent] = useState(config?.config.tasks ? JSON.stringify(config.config.tasks, null, 2) : '');
 
@@ -176,7 +181,7 @@ function ConfigEditor({ config, sources, subjects, initialSubject, initialSource
         payload = { tasks };
       }
       await assignment(config ? `/import-configs/${config.id}` : '/import-configs', config ? 'PUT' : 'POST',
-        { sourceId, subjectId, name, config: payload, cronExpression: String(form.get('cron') || '').trim() || null,
+        { sourceId: source.id, subjectId: mathematicsSubjectId, name, config: payload, cronExpression: String(form.get('cron') || '').trim() || null,
           enabled: form.has('enabled') });
       saved();
     });
@@ -185,13 +190,6 @@ function ConfigEditor({ config, sources, subjects, initialSubject, initialSource
   return <Modal title={config ? 'Изменить набор' : 'Новый набор задач'} close={close}>
     <form className="edu-form-stack" onSubmit={submit}>
       <Field label="Название"><input value={name} onChange={event => setName(event.target.value)} required maxLength={120} /></Field>
-      <Field label="Источник"><select value={sourceId} disabled={!!fixedSource} onChange={event => setSourceId(Number(event.target.value))}>
-        {allowed.map(source => <option key={source.id} value={source.id}>{source.name}</option>)}
-      </select></Field>
-      <Field label="Предмет"><select value={subjectId || ''} required disabled={math100} onChange={event => setSubjectId(Number(event.target.value))}>
-        <option value="">Выберите предмет</option>
-        {subjects.map(subject => <option key={subject.id} value={subject.id}>{subject.name}</option>)}
-      </select></Field>
       {math100 ? <Field label="Код темы (пусто — все темы)">
         <input name="math100Topic" placeholder="2_2" pattern="[0-9]+_[0-9]+" maxLength={16}
           defaultValue={config?.config.math100Topic ?? ''} />

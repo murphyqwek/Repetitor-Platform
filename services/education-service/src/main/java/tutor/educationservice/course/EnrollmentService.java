@@ -19,6 +19,7 @@ import tutor.educationservice.schedule.ScheduleConflictService;
 @Service
 public class EnrollmentService {
     public record Excluded(UUID courseId, UUID studentId) {}
+    public record ChatPermissionChanged(UUID courseId, UUID studentId) {}
 
     private final CourseService courses;
     private final CourseStudentRepository students;
@@ -70,6 +71,7 @@ public class EnrollmentService {
         return transaction.execute(status -> {
             courses.managedForUpdate(courseId);
             if (students.permissions(courseId, studentId, allowed) == 0) throw notFound();
+            events.publishEvent(new ChatPermissionChanged(courseId, studentId));
             return new CourseStudentDto.Permissions(studentId, allowed);
         });
     }
