@@ -36,6 +36,8 @@ class BankCleanupRepository {
         return entities.unwrap(Session.class).createNativeQuery("""
                 select id,resource_id from cleanup_job
                 where resource_type='TASK' and status='PENDING' and next_attempt_at<=:now
+                  and not exists(select 1 from template_item i where i.task_id=cleanup_job.resource_id)
+                  and not exists(select 1 from assigned_item i where i.task_id=cleanup_job.resource_id)
                 order by next_attempt_at,id limit 1 for update skip locked
                 """, Object[].class).setParameter("now", now).getResultList().stream()
                 .map(row -> new Job((UUID) row[0], (UUID) row[1])).findFirst();

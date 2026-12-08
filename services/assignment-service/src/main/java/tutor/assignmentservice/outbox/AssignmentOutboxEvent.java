@@ -11,6 +11,7 @@ import org.hibernate.annotations.ColumnTransformer;
 class AssignmentOutboxEvent {
     @Id UUID id;
     UUID aggregateId;
+    long aggregateSequence;
     @Column(columnDefinition = "jsonb")
     @ColumnTransformer(write = "cast(? as jsonb)")
     String payload;

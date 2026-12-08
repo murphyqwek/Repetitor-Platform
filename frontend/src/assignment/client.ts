@@ -9,6 +9,7 @@ export type Structure = { id: string; version: number; durationMinutes: number; 
 export type Exam = { id: string; examTypeId: number; year: number; currentStructureVersionId: string };
 export type ExamDetail = Exam & { structure: Structure };
 export type Scale = { id: string; name: string; currentVersionId: string };
+export type StructureScale = { id: string; name: string; version: number };
 export type ScaleValue = { primaryScore: number; testScore?: number | null; schoolMark?: number | null };
 export type ScaleVersion = { id: string; version: number; structureVersionId: string; values: ScaleValue[] };
 export type ScaleDetail = Scale & { version: ScaleVersion };
@@ -38,7 +39,9 @@ export type Receipt = { id: string; versionId: string; version: number; publicat
 const root = '/assignment-api/data';
 export function assignmentPath(path: string) { return root + path; }
 export function assignmentLink(path: string) { return assignmentPath(path.replace(/^\/api\/v1(?=\/)/, '')); }
-export function assignment<T>(path: string, method = 'GET', body?: unknown) { return request<T>(assignmentPath(path), method, body); }
+export function assignment<T>(path: string, method = 'GET', body?: unknown, idempotencyKey?: string) {
+  return request<T>(assignmentPath(path), method, body, undefined, idempotencyKey);
+}
 export function useAssignment<T>(path: string | null) { return useResource<T>(path ? assignmentPath(path) : null); }
 
 export function withQuery(path: string, values: Record<string, string | number | boolean | undefined>) {

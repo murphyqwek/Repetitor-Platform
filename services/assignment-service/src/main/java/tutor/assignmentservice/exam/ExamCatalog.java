@@ -180,6 +180,13 @@ public class ExamCatalog {
         return jdbc.query("select * from grading_scale where exam_definition_id=? order by name,id",ExamCatalog::scale,exam);
     }
 
+    public List<StructureScale> structureScales(UUID exam, UUID structure) {
+        return jdbc.query("""
+                select v.id,s.name,v.version from grading_scale_version v join grading_scale s on s.id=v.scale_id
+                where s.exam_definition_id=? and v.structure_version_id=? order by s.name,s.id,v.version desc
+                """, (r, n) -> new StructureScale(r.getObject(1, UUID.class), r.getString(2), r.getInt(3)), exam, structure);
+    }
+
     public ScaleDetail scale(UUID id) {
         var s=one(jdbc.query("select * from grading_scale where id=?",ExamCatalog::scale,id));
         return new ScaleDetail(s.id(),s.examDefinitionId(),s.name(),s.currentVersionId(),scaleVersion(id,s.currentVersionId()));

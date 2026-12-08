@@ -1,10 +1,13 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import type { Profile } from '../api';
 import { Assignments } from './Assignments';
 import { TaskText } from './TaskEditor';
 import { TaskImports } from './TaskImports';
+import { StudentHomework } from './StudentHomework';
+import { ReviewHomework } from './ReviewHomework';
+import type { Review, StudentWork, WorkItem } from './submissionClient';
 
 const root = '/assignment-api/data';
 const teacher: Profile = { id: 'teacher', login: 'teacher', firstName: 'Анна', surname: 'Демо', patronymic: null,
@@ -14,6 +17,221 @@ const task = { id: 'task', subjectId: 1, versionId: 'v1', version: 1, statement:
   answerType: 'NUMBER', maxScore: 1, origin: 'PRIVATE', teacherId: 'teacher', topics: [], examPositions: [],
   images: [], answerConfig: {}, correctAnswer: { acceptedAnswers: ['4'] } };
 const page = (items: unknown[]) => ({ items, nextCursor: null, hasMore: false });
+
+it('creates a homework draft from the bank and publishes to an individually selected student', async () => {
+  document.cookie = 'XSRF-TOKEN=test-csrf; path=/';
+  const draft = { id: 'draft', teacherId: teacher.id, revision: 1, title: 'Уравнения', subjectId: 1, taskCount: 1,
+    maxScore: 1, publishable: true, items: [{ id: 'item', taskId: task.id, taskVersionId: task.versionId,
+      position: 1, maxScore: 1, statement: task.statement }] };
+  const dueAt = new Date('2099-12-25T18:00').toISOString();
+  const fetch = vi.fn(async (path: string, options?: RequestInit) => {
+    if (path === '/api/v1/auth/csrf') return Response.json({});
+    if (path === root + '/subjects') return Response.json([subject]);
+    if (path === root + '/tasks/variants') return Response.json([]);
+    if (path === root + '/tasks?scope=AVAILABLE') return Response.json(page([]));
+    if (path === root + '/tasks?scope=AVAILABLE&subjectId=1&limit=10') return Response.json(page([task]));
+    if (path === root + '/assignment-templates' && options?.method === 'GET') return Response.json(page([]));
+    if (path === root + '/assignment-templates' && options?.method === 'POST') return Response.json(draft, { status: 201 });
+    if (path === root + '/assignment-templates/draft') return Response.json(draft);
+    if (path === '/education-api/data/courses?scope=OWNED') return Response.json(page([{ id: 'course', title: 'Математика' }]));
+    if (path === '/education-api/data/courses/course/students') return Response.json(page([{ studentId: 'student', displayName: 'Иван' }]));
+    if (path === root + '/assignment-templates/draft/publication-preview') return Response.json({
+      recipientCount: 1, eligibleCount: 1, blockedStudents: [], alreadyAssignedStudents: [], invalidCourseIds: [], ineligibleStudentIds: [],
+    });
+    if (path === root + '/assignment-templates/draft/publish') return Response.json({ id: 'issued', recipientCount: 1 }, { status: 201 });
+    if (path === root + '/assignments/issued') return Response.json({ ...draft, dueAt, recipientCount: 1, courses: [] });
+    if (path === root + '/assignments/issued/submissions') return Response.json(page([]));
+    throw new Error(`Unexpected request ${path}`);
+  });
+  vi.stubGlobal('fetch', fetch);
+  const user = userEvent.setup();
+  render(<Assignments user={teacher} />);
+  await user.click(screen.getByRole('button', { name: 'Домашние задания' }));
+  await user.click(screen.getByRole('button', { name: 'Новая домашка' }));
+  await user.type(await screen.findByLabelText('Название'), draft.title);
+  await user.click(screen.getByText('Добавить задачи из банка'));
+  await user.click(await screen.findByRole('button', { name: 'Добавить задачу' }));
+  await user.click(screen.getByRole('button', { name: 'Сохранить черновик' }));
+  const issue = await screen.findByRole('button', { name: 'Выдать домашку' });
+  expect(JSON.parse(String(fetch.mock.calls.find(([path, options]) =>
+    path === root + '/assignment-templates' && options?.method === 'POST')?.[1]?.body)).items)
+    .toEqual([{ taskVersionId: 'v1', position: 1, maxScore: 1 }]);
+  await user.click(issue);
+  await user.click(await screen.findByRole('button', { name: 'Ученики курса «Математика»' }));
+  await user.click(await screen.findByRole('checkbox', { name: 'Иван' }));
+  fireEvent.change(screen.getByLabelText('Срок сдачи по местному времени'), { target: { value: '2099-12-25T18:00' } });
+  await user.click(screen.getByRole('button', { name: 'Проверить получателей' }));
+  await screen.findByText('Найдено получателей: 1. Можно выдать: 1.');
+  await user.click(screen.getByRole('button', { name: 'Опубликовать' }));
+  await screen.findByText('Домашка выдана. Получателей: 1.');
+  const sent = fetch.mock.calls.find(([path]) => path === root + '/assignment-templates/draft/publish')?.[1];
+  expect(new Headers(sent?.headers).get('Idempotency-Key')).toBeTruthy();
+  expect(JSON.parse(String(sent?.body))).toMatchObject({ expectedRevision: 1, courseIds: [], studentIds: ['student'], dueAt });
+});
+
+const workItem: WorkItem = {
+  id: 'item', position: 1, statement: task.statement, maxScore: 4, answerType: 'NUMBER', answerConfig: {},
+  images: [], attachments: [], answer: { body: null, revision: 0, updatedAt: null }, result: null,
+};
+
+it('publishes a filled exam position with a compatible scale and attempt duration', async () => {
+  document.cookie = 'XSRF-TOKEN=test-csrf; path=/';
+  const exam = { id: 'exam', year: 2027, examTypeId: 1 };
+  const layout = { id: 'structure', version: 1, durationMinutes: 12, maxScore: 2,
+    positions: [{ id: 'slot', position: 1, maxScore: 2, checkMode: 'AUTOMATIC', topics: [] }] };
+  const draft = { id: 'exam-draft', teacherId: teacher.id, revision: 1, title: 'Пробный ЕГЭ', subjectId: 1,
+    examDefinitionId: exam.id, examStructureVersionId: layout.id, taskCount: 1, maxScore: 2, publishable: true,
+    items: [{ id: 'item', taskId: task.id, taskVersionId: task.versionId, position: 1, maxScore: 2, statement: task.statement, examPositionId: 'slot' }] };
+  const fetch = vi.fn(async (path: string, options?: RequestInit) => {
+    if (path === '/api/v1/auth/csrf') return Response.json({});
+    if (path === root + '/subjects') return Response.json([subject]);
+    if (path === root + '/tasks/variants') return Response.json([]);
+    if (path === root + '/tasks?scope=AVAILABLE') return Response.json(page([]));
+    if (path === root + '/exam-types?subjectId=1') return Response.json([{ id: 1, name: 'ЕГЭ', subjectId: 1 }]);
+    if (path === root + '/exams') return Response.json(page([exam]));
+    if (path === root + '/exams/exam/structures') return Response.json(page([layout]));
+    if (path === root + '/exams/exam/structures/structure') return Response.json(layout);
+    if (path === root + '/exams/exam/structures/structure/scales') return Response.json([{ id: 'scale', name: 'Шкала ЕГЭ', version: 1 }]);
+    if (path === root + '/tasks?scope=AVAILABLE&subjectId=1&limit=10&examStructureVersionId=structure&position=1')
+      return Response.json(page([task]));
+    if (path === root + '/assignment-templates' && options?.method === 'GET') return Response.json(page([]));
+    if (path === root + '/assignment-templates' && options?.method === 'POST') {
+      expect(JSON.parse(String(options.body))).toMatchObject({ examStructureVersionId: 'structure',
+        items: [{ taskVersionId: 'v1', examPositionId: 'slot', position: 1, maxScore: 2 }] });
+      return Response.json(draft, { status: 201 });
+    }
+    if (path === root + '/assignment-templates/exam-draft') return Response.json(draft);
+    if (path === '/education-api/data/courses?scope=OWNED') return Response.json(page([{ id: 'course', title: 'Курс ЕГЭ' }]));
+    if (path === root + '/assignment-templates/exam-draft/publication-preview') return Response.json({
+      recipientCount: 1, eligibleCount: 1, blockedStudents: [], alreadyAssignedStudents: [], invalidCourseIds: [], ineligibleStudentIds: [],
+    });
+    if (path === root + '/assignment-templates/exam-draft/publish') {
+      expect(JSON.parse(String(options?.body))).toMatchObject({ mode: 'EXAM', scaleVersionId: 'scale', durationMinutes: 15 });
+      return Response.json({ id: 'exam-issued', recipientCount: 1 }, { status: 201 });
+    }
+    if (path === root + '/assignments/exam-issued') return Response.json({ ...draft, mode: 'EXAM', durationMinutes: 15,
+      dueAt: '2099-12-25T18:00:00Z', recipientCount: 1, courses: [] });
+    if (path === root + '/assignments/exam-issued/submissions') return Response.json(page([]));
+    throw new Error(`Unexpected request ${path}`);
+  });
+  vi.stubGlobal('fetch', fetch);
+  const user = userEvent.setup();
+  render(<Assignments user={teacher} />);
+  await user.click(screen.getByRole('button', { name: 'Домашние задания' }));
+  await user.click(screen.getByRole('button', { name: 'Новый пробник' }));
+  await user.type(await screen.findByLabelText('Название'), draft.title);
+  await user.click(await screen.findByRole('button', { name: 'ЕГЭ · 2027' }));
+  await user.click(await screen.findByRole('button', { name: /Версия 1/ }));
+  await user.click(screen.getByText('Добавить задачи из банка'));
+  await user.click(await screen.findByRole('button', { name: 'Добавить задачу' }));
+  await user.click(screen.getByRole('button', { name: 'Сохранить черновик' }));
+  await user.click(await screen.findByRole('button', { name: 'Выдать вариант' }));
+  await user.click(await screen.findByRole('checkbox', { name: 'Курс ЕГЭ' }));
+  await user.type(screen.getByLabelText('Длительность попытки, мин.'), '15');
+  fireEvent.change(screen.getByLabelText('Срок сдачи по местному времени'), { target: { value: '2099-12-25T18:00' } });
+  await user.click(screen.getByRole('button', { name: 'Проверить получателей' }));
+  await screen.findByText('Найдено получателей: 1. Можно выдать: 1.');
+  await user.click(screen.getByRole('button', { name: 'Опубликовать' }));
+  await screen.findByText('Пробный экзамен · 15 мин. с начала попытки');
+});
+
+it('reveals exam tasks after starting the timer and autosaves an answer', async () => {
+  document.cookie = 'XSRF-TOKEN=test-csrf; path=/';
+  const work: StudentWork = { id: 'exam-work', title: 'Пробный ЕГЭ', mode: 'EXAM', comment: null, status: 'NOT_STARTED',
+    dueAt: '2099-12-25T18:00:00Z', durationMinutes: 12, serverTime: '2099-12-25T15:00:00Z',
+    taskCount: 1, maxScore: 4, teacher: { id: 'teacher', displayName: 'Анна' },
+    finalScore: null, automaticScore: null, teacherComment: null, canStart: true, canEdit: false, canSubmit: false, items: [] };
+  const rootWork = root + '/submissions/exam-work';
+  const fetch = vi.fn(async (path: string, options?: RequestInit) => {
+    if (path === '/api/v1/auth/csrf') return Response.json({});
+    if (path === rootWork) return Response.json(work);
+    if (path === rootWork + '/start') return Response.json({ ...work, status: 'IN_PROGRESS', canStart: false, canEdit: true,
+      canSubmit: true, effectiveDeadlineAt: '2099-12-25T15:12:00Z', items: [workItem] });
+    if (path === rootWork + '/items/item/answer') return Response.json({ ...JSON.parse(String(options?.body)), revision: 1 });
+    throw new Error(`Unexpected request ${path}`);
+  });
+  vi.stubGlobal('fetch', fetch);
+  const user = userEvent.setup();
+  render(<StudentHomework id="exam-work" />);
+  const start = await screen.findByRole('button', { name: 'Начать экзамен' });
+  expect(screen.queryByText(task.statement)).not.toBeInTheDocument();
+  await user.click(start);
+  await user.click(screen.getByRole('button', { name: 'Запустить таймер' }));
+  expect(await screen.findByRole('timer')).toHaveTextContent(/Осталось времени: 00:(12:00|11:59)/);
+  await user.type(await screen.findByLabelText('Ответ'), '4');
+  await waitFor(() => {
+    const sent = fetch.mock.calls.find(([path]) => path === rootWork + '/items/item/answer')?.[1];
+    expect(sent?.body).toBe(JSON.stringify({ body: { value: '4' }, expectedRevision: 0 }));
+  });
+});
+
+it('saves an unsaved answer before the student confirms sending the homework', async () => {
+  document.cookie = 'XSRF-TOKEN=test-csrf; path=/';
+  const work: StudentWork = { id: 'work', title: 'Уравнения', comment: null, status: 'NOT_STARTED',
+    dueAt: '2099-12-25T18:00:00Z', taskCount: 1, maxScore: 4, teacher: { id: 'teacher', displayName: 'Анна' },
+    finalScore: null, automaticScore: null, teacherComment: null, canStart: true, canEdit: false, canSubmit: false, items: [workItem] };
+  const rootWork = root + '/submissions/work';
+  const answer = { body: { value: '4' }, revision: 1, updatedAt: '2026-12-08T15:00:00Z' };
+  const fetch = vi.fn(async (path: string, options?: RequestInit) => {
+    if (path === '/api/v1/auth/csrf') return Response.json({});
+    if (path === rootWork) return Response.json(work);
+    if (path === rootWork + '/start') return Response.json({ ...work, status: 'IN_PROGRESS', canStart: false, canEdit: true, canSubmit: true });
+    if (path === rootWork + '/items/item/answer') {
+      expect(JSON.parse(String(options?.body))).toEqual({ body: { value: '4' }, expectedRevision: 0 });
+      return Response.json(answer);
+    }
+    if (path === rootWork + '/submit') return Response.json({ ...work, status: 'SUBMITTED', canStart: false,
+      items: [{ ...workItem, answer }] });
+    throw new Error(`Unexpected request ${path}`);
+  });
+  vi.stubGlobal('fetch', fetch);
+  const user = userEvent.setup();
+  render(<StudentHomework id="work" />);
+  await user.click(await screen.findByRole('button', { name: 'Начать работу' }));
+  await user.type(await screen.findByLabelText('Ответ'), '4');
+  await user.click(screen.getByRole('button', { name: 'Отправить на проверку' }));
+  await user.click(screen.getByRole('button', { name: 'Отправить работу' }));
+  await screen.findByText('Работа отправлена на проверку.');
+  expect(fetch.mock.calls.map(([path]) => path).filter(path => path.startsWith(rootWork)).slice(-2))
+    .toEqual([rootWork + '/items/item/answer', rootWork + '/submit']);
+  expect(screen.queryByRole('button', { name: 'Отправить на проверку' })).not.toBeInTheDocument();
+});
+
+it('lets the teacher enter a manual score and publish a review with the latest revision', async () => {
+  document.cookie = 'XSRF-TOKEN=test-csrf; path=/';
+  const manual = { ...workItem, answerType: 'FILES' as const, result: { automaticScore: null, manualScore: null,
+    effectiveScore: null, comment: null, correctAnswer: null, explanation: null } };
+  const review: Review = { id: 'work', title: 'Уравнения', assignmentId: 'issued', status: 'SUBMITTED',
+    submittedAt: '2026-12-08T15:00:00Z', student: { id: 'student', displayName: 'Иван' }, maxScore: 4, finalScore: null,
+    automaticScore: 0, draftScore: 0, teacherComment: null, reviewRevision: 0, canPublish: false, items: [manual] };
+  const graded = { ...review, status: 'IN_REVIEW', reviewRevision: 2, draftScore: 3, canPublish: true,
+    items: [{ ...manual, result: { ...manual.result, manualScore: 3, effectiveScore: 3, comment: 'Верный ход' } }] };
+  const path = root + '/submissions/work';
+  const fetch = vi.fn(async (url: string, options?: RequestInit) => {
+    if (url === '/api/v1/auth/csrf') return Response.json({});
+    if (url === path + '/review') return Response.json(review);
+    if (url === path + '/review/start') return Response.json({ ...review, status: 'IN_REVIEW', reviewRevision: 1 });
+    if (url === path + '/items/item/grade') {
+      expect(JSON.parse(String(options?.body))).toMatchObject({ expectedReviewRevision: 1, manualScore: 3, comment: 'Верный ход' });
+      return Response.json(graded);
+    }
+    if (url === path + '/review/publish') {
+      expect(JSON.parse(String(options?.body))).toEqual({ expectedReviewRevision: 2 });
+      return Response.json({ ...graded, status: 'REVIEWED', finalScore: 3, reviewRevision: 3, canPublish: false });
+    }
+    throw new Error(`Unexpected request ${url}`);
+  });
+  vi.stubGlobal('fetch', fetch);
+  const user = userEvent.setup();
+  render(<ReviewHomework id="work" />);
+  await user.click(await screen.findByRole('button', { name: 'Начать проверку' }));
+  expect(await screen.findByRole('button', { name: 'Опубликовать результат' })).toBeDisabled();
+  await user.type(screen.getByLabelText('Баллы за задачу 1'), '3');
+  await user.type(screen.getByLabelText('Комментарий к задаче 1'), 'Верный ход');
+  await user.click(screen.getByRole('button', { name: 'Опубликовать результат' }));
+  await screen.findByText('Результат опубликован.');
+  expect(screen.getByText(/Итог: 3 из 4/)).toBeInTheDocument();
+});
 
 it('renders task Markdown with scoped image links and ignores external images', () => {
   const image = { id: 'fe5004c9-22db-4a56-ab6b-741bfae25a68', fileName: 'plot.png', downloadUrl: '/api/v1/tasks/task/versions/v1/images/file/content' };

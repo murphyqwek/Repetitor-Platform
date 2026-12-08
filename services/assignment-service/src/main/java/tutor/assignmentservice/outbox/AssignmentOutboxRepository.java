@@ -8,9 +8,14 @@ import org.springframework.data.jpa.repository.Query;
 
 interface AssignmentOutboxRepository extends JpaRepository<AssignmentOutboxEvent, UUID> {
     @Query(value = """
-            select * from assignment_outbox_event
-            where published_at is null and available_at <= :now
-            order by available_at, id limit 1 for update skip locked
+            select event.* from assignment_outbox_event event
+            where event.published_at is null and event.available_at <= :now
+              and not exists (
+                  select 1 from assignment_outbox_event earlier
+                  where earlier.aggregate_id=event.aggregate_id and earlier.aggregate_sequence<event.aggregate_sequence
+                    and earlier.published_at is null
+              )
+            order by event.available_at, event.id limit 1 for update of event skip locked
             """, nativeQuery = true)
     Optional<AssignmentOutboxEvent> nextReady(Instant now);
 }

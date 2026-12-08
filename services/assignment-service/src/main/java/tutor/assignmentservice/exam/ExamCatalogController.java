@@ -66,6 +66,10 @@ public class ExamCatalogController {
     public Structure structure(@PathVariable UUID id,@PathVariable UUID version) { return catalog.structure(id,version); }
     @GetMapping("/exams/{id}/scales")
     public List<ScaleSummary> scales(@PathVariable UUID id) { return catalog.scales(id); }
+    @GetMapping("/exams/{id}/structures/{version}/scales")
+    public List<StructureScale> structureScales(@PathVariable UUID id, @PathVariable UUID version) {
+        return catalog.structureScales(id, version);
+    }
     @PostMapping("/exams/{id}/scales")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ScaleDetail> scale(@PathVariable UUID id,@Valid @RequestBody ScaleCreate request) {

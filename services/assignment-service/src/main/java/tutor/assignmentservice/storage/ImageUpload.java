@@ -26,11 +26,15 @@ final class ImageUpload implements AutoCloseable {
     }
 
     static ImageUpload prepare(MultipartFile file) {
-        return prepare(file.getOriginalFilename(), file.getSize(), file.getContentType(), file::getInputStream);
+        return prepare(file.getOriginalFilename(), file.getSize(), file.getContentType(), file::getInputStream, false);
+    }
+
+    static ImageUpload answer(MultipartFile file) {
+        return prepare(file.getOriginalFilename(), file.getSize(), file.getContentType(), file::getInputStream, true);
     }
 
     static ImageUpload png(String name, byte[] bytes) {
-        return prepare(name, bytes.length, "image/png", () -> new ByteArrayInputStream(bytes));
+        return prepare(name, bytes.length, "image/png", () -> new ByteArrayInputStream(bytes), false);
     }
 
     @FunctionalInterface
@@ -38,9 +42,11 @@ final class ImageUpload implements AutoCloseable {
         InputStream open() throws IOException;
     }
 
-    private static ImageUpload prepare(String name, long size, String declared, Content content) {
-        if (size > MAX_SIZE) throw tooLarge();
-        if (!Set.of("image/png", "image/jpeg", "image/webp").contains(declared == null ? "" : declared)) throw unsupported();
+    private static ImageUpload prepare(String name, long size, String declared, Content content, boolean answer) {
+        long limit = answer ? 20_000_000 : MAX_SIZE;
+        if (size > limit) throw tooLarge(limit);
+        if (declared == null || (!Set.of("image/png", "image/jpeg", "image/webp").contains(declared)
+                && !(answer && declared.equals("application/pdf")))) throw unsupported(answer);
         Path path = null;
         boolean prepared = false;
         try {
@@ -52,15 +58,15 @@ final class ImageUpload implements AutoCloseable {
                 byte[] bytes = new byte[8192];
                 int length;
                 while ((length = input.read(bytes)) != -1) {
-                    if (count + length > MAX_SIZE) throw tooLarge();
+                    if (count + length > limit) throw tooLarge(limit);
                     if (count < first.length) System.arraycopy(bytes, 0, first, (int)count, Math.min(length, first.length-(int)count));
                     output.write(bytes, 0, length);
                     digest.update(bytes, 0, length);
                     count += length;
                 }
             }
-            if (count != size || !matches(first, count, declared)) throw unsupported();
-            name = name == null ? "image" : name.replace('\\','/');
+            if (count != size || !matches(first, count, declared)) throw unsupported(answer);
+            name = name == null ? (answer ? "solution" : "image") : name.replace('\\','/');
             name = name.substring(name.lastIndexOf('/') + 1);
             if (name.isBlank() || name.length()>255 || name.chars().anyMatch(Character::isISOControl))
                 throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "Invalid image name");
@@ -83,12 +89,18 @@ final class ImageUpload implements AutoCloseable {
             case "image/webp" -> size >= 16 && b[0]=='R' && b[1]=='I' && b[2]=='F' && b[3]=='F'
                     && b[8]=='W' && b[9]=='E' && b[10]=='B' && b[11]=='P'
                     && b[12]=='V' && b[13]=='P' && b[14]=='8' && (b[15]==' ' || b[15]=='L' || b[15]=='X');
+            case "application/pdf" -> size >= 5 && b[0]=='%' && b[1]=='P' && b[2]=='D' && b[3]=='F' && b[4]=='-';
             default -> false;
         };
     }
 
-    private static ApiException tooLarge() { return new ApiException(HttpStatus.CONTENT_TOO_LARGE,"FILE_TOO_LARGE","Image exceeds 10000000 bytes"); }
-    private static ApiException unsupported() { return new ApiException(HttpStatus.UNSUPPORTED_MEDIA_TYPE,"UNSUPPORTED_FILE_TYPE","Expected matching JPEG, PNG or WEBP signature and MIME type"); }
+    private static ApiException tooLarge(long limit) {
+        return new ApiException(HttpStatus.CONTENT_TOO_LARGE,"FILE_TOO_LARGE","File exceeds " + limit + " bytes");
+    }
+    private static ApiException unsupported(boolean answer) {
+        return new ApiException(HttpStatus.UNSUPPORTED_MEDIA_TYPE,"UNSUPPORTED_FILE_TYPE",
+                "Expected matching JPEG, PNG, WEBP" + (answer ? " or PDF" : "") + " signature and MIME type");
+    }
 
     @Override
     public void close() { remove(path); }

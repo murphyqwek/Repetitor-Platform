@@ -38,14 +38,18 @@ public class StoredFiles {
     }
 
     public File begin(CurrentUser actor, String name, String type, long size) {
+        return begin(actor, name, type, size, "TASK_IMAGE");
+    }
+
+    File begin(CurrentUser actor, String name, String type, long size, String purpose) {
         return transaction.execute(status -> {
             Instant now = clock.instant();
             UUID id = UUID.randomUUID(), token = UUID.randomUUID();
             jdbc.update("""
                     insert into stored_file(id,uploader_id,object_key,original_name,mime_type,size_bytes,purpose,state,
                         created_at,expires_at,updated_at,upload_locked_until,upload_lease_token)
-                    values(?,?,?,?,?,?,'TASK_IMAGE','UPLOADING',?,?,?,?,?)
-                    """, id, actor.id(), ObjectStorage.newKey(), name, type, size, time(now), time(now.plus(Duration.ofHours(24))),
+                    values(?,?,?,?,?,?,?,'UPLOADING',?,?,?,?,?)
+                    """, id, actor.id(), ObjectStorage.newKey(), name, type, size, purpose, time(now), time(now.plus(Duration.ofHours(24))),
                     time(now), time(now.plus(Duration.ofMinutes(5))), token);
             return load(id, false);
         });
@@ -115,6 +119,24 @@ public class StoredFiles {
             jdbc.update("update stored_file set state='ATTACHED',expires_at=null,updated_at=? where id=?",
                     time(clock.instant()), file.id());
         }
+    }
+
+    public File attachAnswer(UUID id, CurrentUser student) {
+        File file = load(id, true);
+        if (file == null || !"ANSWER_ATTACHMENT".equals(file.purpose()) || !student.id().equals(file.uploader())
+                || !"READY".equals(file.state()) || !file.expiresAt().isAfter(clock.instant())) throw missing();
+        attachTaskImage(file);
+        return file;
+    }
+
+    public void discardAnswer(UUID id, CurrentUser student) {
+        transaction.executeWithoutResult(status -> {
+            File file = load(id, true);
+            if (file != null && "ANSWER_ATTACHMENT".equals(file.purpose()) && student.id().equals(file.uploader())
+                    && !Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from homework_attachment where file_id=?)", Boolean.class, id))) {
+                markDeleting(file);
+            }
+        });
     }
 
     public void lockTaskImages(List<UUID> ids) {

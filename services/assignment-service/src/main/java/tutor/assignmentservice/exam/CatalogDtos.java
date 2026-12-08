@@ -31,6 +31,7 @@ public final class CatalogDtos {
     public record ScaleUpdate(@NotNull UUID expectedVersionId, @NotNull UUID structureVersionId,
                               @NotNull @Size(min=1,max=10001) List<@NotNull @Valid Value> values) {}
     public record ScaleSummary(UUID id, UUID examDefinitionId, String name, UUID currentVersionId) {}
+    public record StructureScale(UUID id, String name, int version) {}
     public record ScaleVersion(UUID id, UUID scaleId, UUID structureVersionId, int version, List<Value> values, Instant createdAt) {}
     public record ScaleDetail(UUID id, UUID examDefinitionId, String name, UUID currentVersionId, ScaleVersion version) {}
     public record Page<T>(List<T> items, String nextCursor, boolean hasMore) {}

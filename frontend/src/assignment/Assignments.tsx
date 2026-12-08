@@ -13,22 +13,24 @@ import { ExamCatalog } from './ExamCatalog';
 import { useTaskActivity } from './StudentActivity';
 import { TaskImports } from './TaskImports';
 import { TaskPractice } from './TaskPractice';
+import { Homework } from './Homework';
 
 type Filters = Record<string, string | number | undefined>;
 type Variant = { key: string; subjectId: number; year: number; number: number; taskCount: number };
 
 export function Assignments({ user }: { user: Profile }) {
-  const [section, setSection] = useState<'bank' | 'catalog' | 'imports'>('bank');
+  const [section, setSection] = useState<'bank' | 'catalog' | 'imports' | 'homework'>('bank');
   const admin = user.roles.includes('ADMIN');
-  const subjects = useAssignment<Subject[]>('/subjects');
+  const subjects = useAssignment<Subject[]>(section === 'bank' || section === 'catalog' ? '/subjects' : null);
   return <>
     <header className="edu-heading"><h1>Задачи</h1></header>
     <nav className="edu-tabs" aria-label="Разделы задач">
       <button aria-pressed={section === 'bank'} onClick={() => setSection('bank')}>Банк задач</button>
+      <button aria-pressed={section === 'homework'} onClick={() => setSection('homework')}>Домашние задания</button>
       <button aria-pressed={section === 'catalog'} onClick={() => setSection('catalog')}>Экзамены и темы</button>
       {admin && <button aria-pressed={section === 'imports'} onClick={() => setSection('imports')}>Импорт</button>}
     </nav>
-    {section === 'imports' ? admin && <TaskImports /> : <>
+    {section === 'homework' ? <Homework user={user} /> : section === 'imports' ? admin && <TaskImports /> : <>
       <Feedback message={subjects.error} />
       {subjects.loading && <Loading />}
       {subjects.data && (section === 'bank' ? <TaskBank user={user} subjects={subjects.data} />

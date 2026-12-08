@@ -66,7 +66,8 @@ public final class AnswerValidator {
         return switch (type) {
             case TEXT, NUMBER -> {
                 fields(body, "value");
-                yield normalize(type, string(body.get("value")));
+                String value = string(body.get("value"));
+                yield draft && type == AnswerType.NUMBER ? value : normalize(type, value);
             }
             case SINGLE_CHOICE -> {
                 fields(body, "optionId");

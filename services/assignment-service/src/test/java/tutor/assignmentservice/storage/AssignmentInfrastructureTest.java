@@ -388,7 +388,7 @@ class AssignmentInfrastructureTest {
         db.update("insert into catalog_upgrade.preserved values(1)");
         var latest=org.flywaydb.core.Flyway.configure().dataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword())
                 .schemas("catalog_upgrade").defaultSchema("catalog_upgrade").load();
-        assertThat(latest.migrate().migrationsExecuted).isEqualTo(6);
+        assertThat(latest.migrate().migrationsExecuted).isEqualTo(12);
         assertThat(latest.migrate().migrationsExecuted).isZero();
         assertThat(db.queryForObject("select count(*) from catalog_upgrade.preserved",Integer.class)).isEqualTo(1);
         assertThatThrownBy(()->db.update("insert into exam_definition values(?,1,2028,?,now())",UUID.randomUUID(),UUID.randomUUID())).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
@@ -1015,7 +1015,7 @@ class AssignmentInfrastructureTest {
                 """, image, ObjectStorage.newKey());
         var current=org.flywaydb.core.Flyway.configure().dataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword())
                 .schemas("files_upgrade").defaultSchema("files_upgrade").load();
-        assertThat(current.migrate().migrationsExecuted).isEqualTo(4);
+        assertThat(current.migrate().migrationsExecuted).isEqualTo(10);
         assertThat(current.migrate().migrationsExecuted).isZero();
         assertThat(db.queryForObject("select count(*) from files_upgrade.topic where name='Preserved topic'",Integer.class)).isEqualTo(1);
         assertThat(db.queryForObject("select state from files_upgrade.stored_file where id=?", String.class, image)).isEqualTo("READY");

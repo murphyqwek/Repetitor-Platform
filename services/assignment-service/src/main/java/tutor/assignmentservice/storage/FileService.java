@@ -24,16 +24,20 @@ public class FileService {
     }
 
     public Uploaded upload(MultipartFile part, CurrentUser actor) {
-        return upload(ImageUpload.prepare(part), actor);
+        return upload(ImageUpload.prepare(part), actor, "TASK_IMAGE");
     }
 
     public Uploaded uploadPng(String name, byte[] bytes, CurrentUser actor) {
-        return upload(ImageUpload.png(name, bytes), actor);
+        return upload(ImageUpload.png(name, bytes), actor, "TASK_IMAGE");
     }
 
-    private Uploaded upload(ImageUpload image, CurrentUser actor) {
+    public Uploaded uploadAnswer(MultipartFile part, CurrentUser actor) {
+        return upload(ImageUpload.answer(part), actor, "ANSWER_ATTACHMENT");
+    }
+
+    private Uploaded upload(ImageUpload image, CurrentUser actor, String purpose) {
         try (image) {
-            StoredFiles.File file = files.begin(actor, image.name, image.type, image.size);
+            StoredFiles.File file = files.begin(actor, image.name, image.type, image.size, purpose);
             boolean putStarted = false;
             boolean putConfirmed = false;
             try (var body = Files.newInputStream(image.path)) {
