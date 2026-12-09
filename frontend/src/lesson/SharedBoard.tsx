@@ -108,7 +108,6 @@ export function SharedBoard({ path }: { path: string }) {
   }
 
   return <section className="lesson-shared-board" aria-label="Общая доска">
-    <h2>Общая доска</h2>
     {!ready && !error && <Loading />}
     <Feedback message={error} />
     {notice && <p role="status" className="edu-muted">{notice}</p>}

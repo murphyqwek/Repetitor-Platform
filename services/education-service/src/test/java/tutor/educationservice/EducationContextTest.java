@@ -60,12 +60,12 @@ class EducationContextTest {
 
     @Test
     void contextLoadsAndFlywayInitializesRealPostgresInUtc() {
-        assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where success", Integer.class)).isEqualTo(13);
+        assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where success", Integer.class)).isEqualTo(14);
         assertThat(jdbc.queryForObject("show timezone", String.class)).isEqualTo("UTC");
         assertThat(jdbc.queryForList("select table_name from information_schema.tables where table_schema='public' order by table_name", String.class))
                 .containsExactly("chat_attachment", "chat_message", "chat_send_receipt", "cleanup_job", "course", "course_student",
                         "file_course_access", "flyway_schema_history", "folder_course_access",
-                        "lesson_exception", "lesson_series", "material_file", "material_folder", "material_reference", "outbox_event",
+                        "lesson_exception", "lesson_execution_guard", "lesson_series", "material_file", "material_folder", "material_reference", "outbox_event",
                         "pending_upload", "single_lesson");
     }
 
@@ -93,7 +93,7 @@ class EducationContextTest {
     }
 
     @Test
-    void upgradesExistingScheduleDatabaseThroughV13() {
+    void upgradesExistingScheduleDatabaseThroughV14() {
         String schema = "education_upgrade";
         var old = Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .schemas(schema).defaultSchema(schema).target("6").load();
@@ -106,7 +106,7 @@ class EducationContextTest {
                     course, java.util.UUID.randomUUID());
             var latest = Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                     .schemas(schema).defaultSchema(schema).load();
-            assertThat(latest.migrate().migrationsExecuted).isEqualTo(7);
+            assertThat(latest.migrate().migrationsExecuted).isEqualTo(8);
             assertThat(latest.migrate().migrationsExecuted).isZero();
             assertThat(jdbc.queryForObject("select title from education_upgrade.course where id = ?", String.class, course)).isEqualTo("Existing");
             assertThat(jdbc.queryForObject("select count(*) from education_upgrade.course_student where course_id = ?", Integer.class, course)).isEqualTo(1);

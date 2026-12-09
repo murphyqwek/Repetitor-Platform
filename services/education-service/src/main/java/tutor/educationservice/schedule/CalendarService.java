@@ -37,18 +37,20 @@ public class CalendarService {
         boolean administrator = actor.roles().contains(Role.ADMIN);
         if (!owner && !administrator && !actor.roles().contains(Role.STUDENT)) throw missingLesson();
 
-        LessonDto lesson;
-        if (originalDate == null) {
-            lesson = lessons.findByIdAndCourseId(lessonId, courseId).orElseThrow(CalendarService::missingLesson).dto();
-        } else {
-            var rule = series.findByIdAndCourseId(lessonId, courseId).orElseThrow(CalendarService::missingLesson);
-            if (!rule.scheduled(originalDate)) throw missingLesson();
-            var change = exceptions.findBySeriesIdAndOriginalDate(lessonId, originalDate);
-            if (change.isPresent() && !change.get().rescheduled()) throw missingLesson();
-            lesson = change.map(row -> row.dto(rule)).orElseGet(() -> rule.occurrence(originalDate));
-        }
+        var lesson = occurrence(courseId, lessonId, originalDate);
         return new LessonAccess(actor.id(), actor.displayName(), owner, administrator, course.teacherId(),
                 course.title(), course.meetingUrl(), lesson.startsAt(), lesson.endsAt());
+    }
+
+    LessonDto occurrence(UUID courseId, UUID lessonId, LocalDate originalDate) {
+        if (originalDate == null) {
+            return lessons.findByIdAndCourseId(lessonId, courseId).orElseThrow(CalendarService::missingLesson).dto();
+        }
+        var rule = series.findByIdAndCourseId(lessonId, courseId).orElseThrow(CalendarService::missingLesson);
+        if (!rule.scheduled(originalDate)) throw missingLesson();
+        var change = exceptions.findBySeriesIdAndOriginalDate(lessonId, originalDate);
+        if (change.isPresent() && !change.get().rescheduled()) throw missingLesson();
+        return change.map(row -> row.dto(rule)).orElseGet(() -> rule.occurrence(originalDate));
     }
 
     private static ApiException missingLesson() {

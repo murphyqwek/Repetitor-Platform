@@ -1,5 +1,8 @@
 package tutor.educationservice;
 
+import com.nimbusds.jose.*;
+import com.nimbusds.jose.crypto.MACSigner;
+import com.nimbusds.jwt.*;
 import io.minio.BucketExistsArgs;
 import io.minio.MinioClient;
 import java.net.URI;
@@ -30,6 +33,8 @@ import static org.mockito.Mockito.when;
 @ActiveProfiles("test")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ScheduleHttpTest {
+    private static final String GUARDS = "/internal/v1/lessons/execution-guards";
+    private static final byte[] GUARD_KEY = new byte[32];
     private static final UUID TEACHER = UUID.randomUUID();
     private static final UUID OTHER = UUID.randomUUID();
     private static final UUID STUDENT = UUID.randomUUID();
@@ -45,6 +50,7 @@ class ScheduleHttpTest {
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         TestJwt.properties(registry);
+        registry.add("LESSON_EDUCATION_SIGNING_KEY", () -> Base64.getEncoder().encodeToString(GUARD_KEY));
         registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
@@ -64,6 +70,7 @@ class ScheduleHttpTest {
 
     @BeforeEach
     void reset() throws Exception {
+        jdbc.update("delete from lesson_execution_guard");
         jdbc.update("delete from outbox_event");
         jdbc.update("delete from lesson_exception");
         jdbc.update("delete from lesson_series");
@@ -166,6 +173,81 @@ class ScheduleHttpTest {
         assertThat(ids(json(get(TEACHER, schedule(course))))).isEmpty();
         problem(request("POST", lessons(course) + "/" + lesson + "/cancel", TEACHER, Map.of()), 404, "NOT_FOUND");
         problem(request("PATCH", lessons(course) + "/" + lesson, TEACHER, interval("2026-12-02T14:00:00Z", "2026-12-02T15:00:00Z")), 404, "NOT_FOUND");
+    }
+
+    @Test
+    void singleLessonGuardRejectsScheduleChangesUntilReleased() throws Exception {
+        UUID course = course(TEACHER);
+        UUID lesson = seed(course, "2026-11-21T10:10:00Z", "2026-11-21T11:00:00Z");
+        UUID attempt = UUID.randomUUID();
+        var reservation = reservation(attempt, Map.of("courseId", course, "lessonType", "SINGLE", "singleLessonId", lesson));
+        var path = lessons(course) + "/" + lesson;
+        var move = interval("2026-11-21T12:00:00Z", "2026-11-21T13:00:00Z");
+
+        assertThat(request("POST", GUARDS, TEACHER, reservation).statusCode()).isEqualTo(401);
+        assertThat(guard("POST", GUARDS, reservation, "lessons:guard:read").statusCode()).isEqualTo(403);
+        assertThat(guard("POST", GUARDS, reservation, "lessons:guard:write").statusCode()).isEqualTo(201);
+        assertThat(guard("POST", GUARDS, reservation, "lessons:guard:write").statusCode()).isEqualTo(200);
+        problem(request("PATCH", path, TEACHER, move), 409, "LESSON_IN_PROGRESS");
+        problem(request("POST", path + "/cancel", ADMIN, Map.of()), 409, "LESSON_IN_PROGRESS");
+        assertThat(jdbc.queryForObject("select count(*) from outbox_event", Integer.class)).isZero();
+
+        assertThat(guard("DELETE", GUARDS + "/" + attempt, null, "lessons:guard:write").statusCode()).isEqualTo(204);
+        assertThat(json(guard("GET", GUARDS + "/" + attempt, null, "lessons:guard:read"))
+                .path("guardState").asString()).isEqualTo("RELEASED");
+        problem(guard("POST", GUARDS, reservation, "lessons:guard:write"), 409, "GUARD_RELEASED");
+        assertThat(request("PATCH", path, TEACHER, move).statusCode()).isEqualTo(200);
+        assertThat(request("POST", path + "/cancel", TEACHER, Map.of()).statusCode()).isEqualTo(204);
+    }
+
+    @Test
+    void recurringGuardProtectsOriginalDateAndAllowsStoppingAfterIt() throws Exception {
+        UUID course = course(TEACHER);
+        String path = "/api/v1/courses/" + course + "/lesson-series";
+        var created = request("POST", path, TEACHER, Map.of("startDate", "2026-11-21", "weekdays", List.of(6),
+                "startTime", "13:10", "durationMinutes", 50, "confirmConflicts", true));
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        String series = json(created).path("id").asString();
+        path += "/" + series;
+        var occurrence = path + "/occurrences/2026-11-21";
+        UUID attempt = UUID.randomUUID();
+        var ref = Map.of("courseId", course, "lessonType", "RECURRING", "seriesId", series, "originalDate", "2026-11-21");
+        var reservation = reservation(attempt, ref);
+        assertThat(guard("POST", GUARDS, reservation, "lessons:guard:write").statusCode()).isEqualTo(201);
+        problem(request("POST", occurrence + "/reschedule", TEACHER, interval("2026-11-22T11:00:00Z", "2026-11-22T12:00:00Z")),
+                409, "LESSON_IN_PROGRESS");
+        problem(request("POST", occurrence + "/cancel", TEACHER, Map.of()), 409, "LESSON_IN_PROGRESS");
+        problem(request("POST", path + "/stop", TEACHER, Map.of("stopFromDate", "2026-11-21")), 409, "LESSON_IN_PROGRESS");
+        assertThat(request("POST", path + "/stop", TEACHER, Map.of("stopFromDate", "2026-11-22")).statusCode()).isEqualTo(200);
+        assertThat(guard("DELETE", GUARDS + "/" + attempt, null, "lessons:guard:write").statusCode()).isEqualTo(204);
+        assertThat(request("POST", occurrence + "/cancel", TEACHER, Map.of()).statusCode()).isEqualTo(204);
+    }
+
+    @Test
+    void reservationAndCancellationSerializeAndReleaseBeforeReserveCannotRelock() throws Exception {
+        UUID course = course(TEACHER);
+        UUID lesson = seed(course, "2026-11-21T10:10:00Z", "2026-11-21T11:00:00Z");
+        UUID released = UUID.randomUUID();
+        var ref = Map.of("courseId", course, "lessonType", "SINGLE", "singleLessonId", lesson);
+        assertThat(guard("DELETE", GUARDS + "/" + released, null, "lessons:guard:write").statusCode()).isEqualTo(204);
+        problem(guard("POST", GUARDS, reservation(released, ref), "lessons:guard:write"), 409, "GUARD_RELEASED");
+
+        var ready = new CyclicBarrier(2);
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            var reserve = pool.submit(() -> {
+                ready.await(5, TimeUnit.SECONDS);
+                return guard("POST", GUARDS, reservation(UUID.randomUUID(), ref), "lessons:guard:write").statusCode();
+            });
+            var cancel = pool.submit(() -> {
+                ready.await(5, TimeUnit.SECONDS);
+                return request("POST", lessons(course) + "/" + lesson + "/cancel", TEACHER, Map.of()).statusCode();
+            });
+            assertThat(List.of(reserve.get(15, TimeUnit.SECONDS), cancel.get(15, TimeUnit.SECONDS)))
+                    .isIn(List.of(201, 409), List.of(404, 204));
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     @Test
@@ -386,6 +468,24 @@ class ScheduleHttpTest {
 
     private HttpResponse<String> request(String method, String path, UUID actor, Map<String, ?> body, String idempotencyKey) throws Exception {
         String token = TestJwt.token(IDENTITY.people.get(actor).roles(), claims -> claims.subject(actor.toString()), false);
+        return send(method, path, body, token, idempotencyKey);
+    }
+
+    private static Map<String, Object> reservation(UUID attempt, Map<String, ?> ref) {
+        return Map.of("attemptId", attempt, "lessonRef", ref, "teacherId", TEACHER);
+    }
+
+    private HttpResponse<String> guard(String method, String path, Map<String, ?> body, String scope) throws Exception {
+        var now = Instant.now();
+        var jwt = new SignedJWT(new JWSHeader(JWSAlgorithm.HS256), new JWTClaimsSet.Builder()
+                .issuer("rp-online-lesson").subject("online-lesson-service").audience("education-service")
+                .issueTime(Date.from(now)).expirationTime(Date.from(now.plusSeconds(60)))
+                .claim("tokenType", "SERVICE").claim("scope", scope).build());
+        jwt.sign(new MACSigner(GUARD_KEY));
+        return send(method, path, body, jwt.serialize(), null);
+    }
+
+    private HttpResponse<String> send(String method, String path, Map<String, ?> body, String token, String idempotencyKey) throws Exception {
         var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).timeout(Duration.ofSeconds(10))
                 .header("Authorization", "Bearer " + token);
         if (body != null) request.header("Content-Type", "application/json");

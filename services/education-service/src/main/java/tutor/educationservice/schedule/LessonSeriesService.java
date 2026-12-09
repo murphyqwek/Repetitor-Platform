@@ -21,9 +21,10 @@ public class LessonSeriesService {
     private final CursorCodec cursors;
     private final ScheduleConflictService conflicts;
     private final OutboxWriter outbox;
+    private final LessonExecutionGuards guards;
 
     public LessonSeriesService(LessonSeriesRepository series, LessonExceptionRepository exceptions, CourseService courses,
-            Clock clock, CursorCodec cursors, ScheduleConflictService conflicts, OutboxWriter outbox) {
+            Clock clock, CursorCodec cursors, ScheduleConflictService conflicts, OutboxWriter outbox, LessonExecutionGuards guards) {
         this.series = series;
         this.exceptions = exceptions;
         this.courses = courses;
@@ -31,6 +32,7 @@ public class LessonSeriesService {
         this.cursors = cursors;
         this.conflicts = conflicts;
         this.outbox = outbox;
+        this.guards = guards;
     }
 
     @Transactional
@@ -62,7 +64,10 @@ public class LessonSeriesService {
     public SeriesDto stop(UUID courseId, UUID seriesId, LocalDate date) {
         courses.managedForUpdate(courseId);
         var rule = find(courseId, seriesId);
-        if (rule.stop(date)) outbox.stopped(rule.dto());
+        if (rule.stop(date)) {
+            guards.requireStoppable(courseId, seriesId, date);
+            outbox.stopped(rule.dto());
+        }
         return rule.dto();
     }
 
@@ -71,6 +76,7 @@ public class LessonSeriesService {
         courses.managedForUpdate(courseId);
         var rule = find(courseId, seriesId);
         rule.requireOccurrence(originalDate);
+        guards.requireEditable(courseId, seriesId, originalDate);
         var exception = exception(seriesId, originalDate);
         var old = exception.rescheduled() ? exception.dto(rule) : rule.occurrence(originalDate);
         var interval = TimeInterval.lesson(start, end);
@@ -87,6 +93,7 @@ public class LessonSeriesService {
         courses.managedForUpdate(courseId);
         var rule = find(courseId, seriesId);
         rule.requireOccurrence(originalDate);
+        guards.requireEditable(courseId, seriesId, originalDate);
         var exception = exception(seriesId, originalDate);
         var old = exception.rescheduled() ? exception.dto(rule) : rule.occurrence(originalDate);
         if (exception.cancel(reason)) outbox.cancelled(old, reason);

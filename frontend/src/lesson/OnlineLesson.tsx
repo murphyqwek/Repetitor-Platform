@@ -2,6 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
+import { ArrowLeft, ExternalLink } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { clock, describe, displayDay, EducationError, request, useAction } from '../education/client';
 import { Actions, Feedback, Loading, Modal } from '../education/controls';
@@ -26,7 +27,9 @@ type Room = {
 
 const root = '/online-lessons';
 
-export function OnlineLesson({ courseId, lessonId, date }: { courseId: string; lessonId: string; date?: string }) {
+export function OnlineLesson({ courseId, lessonId, date, boardOnly = false }: {
+  courseId: string; lessonId: string; date?: string; boardOnly?: boolean;
+}) {
   const [room, setRoom] = useState<Room>();
   const [error, setError] = useState('');
   const [confirmFinish, setConfirmFinish] = useState(false);
@@ -36,6 +39,8 @@ export function OnlineLesson({ courseId, lessonId, date }: { courseId: string; l
   const ref = useMemo(() => date
     ? { courseId, lessonType: 'RECURRING', seriesId: lessonId, originalDate: date }
     : { courseId, lessonType: 'SINGLE', singleLessonId: lessonId }, [courseId, lessonId, date]);
+  const lessonUrl = `${root}/${courseId}/${lessonId}`;
+  const boardUrl = `${lessonUrl}?${new URLSearchParams(date ? { date, view: 'board' } : { view: 'board' })}`;
 
   useEffect(() => {
     const lifetime = new AbortController();
@@ -75,33 +80,37 @@ export function OnlineLesson({ courseId, lessonId, date }: { courseId: string; l
     });
   }
 
-  return <main className="lesson-room">
-    <Link href="/learn" className="text-link">В учебный кабинет</Link>
+  return <main className="lesson-room" data-active={room?.status === 'ACTIVE' || undefined}>
     <header className="lesson-room-heading">
+      <Link href={boardOnly ? lessonUrl + (date ? `?date=${date}` : '') : '/learn'} className="lesson-back"
+        aria-label={boardOnly ? 'Вернуться в комнату' : 'В учебный кабинет'} title={boardOnly ? 'Вернуться в комнату' : 'В учебный кабинет'}>
+        <ArrowLeft aria-hidden="true" size={20} />
+      </Link>
       <div>
-        <h1>{room?.courseTitle || 'Онлайн-занятие'}</h1>
+        <h1>{boardOnly ? 'Общая доска' : room?.courseTitle || 'Онлайн-занятие'}</h1>
         {room && <p className="edu-muted">{displayDay(room.startsAt)} · {clock(room.startsAt)}–{clock(room.endsAt)} МСК</p>}
       </div>
-      {room?.canFinish && <button className="edu-button edu-danger-text" onClick={() => setConfirmFinish(true)}>
-        Завершить занятие
-      </button>}
+      <div className="lesson-room-links">
+        {room?.status === 'ACTIVE' && room.meetingUrl && /^https:\/\//i.test(room.meetingUrl) &&
+          <a className="edu-button" href={room.meetingUrl} target="_blank" rel="noopener noreferrer">
+            <ExternalLink aria-hidden="true" /> Телемост
+          </a>}
+        {!boardOnly && room?.canFinish && <button className="edu-button edu-danger-text" onClick={() => setConfirmFinish(true)}>
+          Завершить занятие
+        </button>}
+      </div>
     </header>
     <Feedback message={error || (confirmFinish ? '' : operation.error)} />
     {!room && !error && <Loading />}
-    {room?.status === 'SCHEDULED' && (room.canStart
+    {room?.status === 'SCHEDULED' && (room.canStart && !boardOnly
       ? <button className="edu-primary" disabled={operation.busy} onClick={() => change('start')}>Начать занятие</button>
       : <p>Комната откроется, когда преподаватель начнёт занятие. Начать можно за 15 минут до занятия.</p>)}
     {room?.status === 'COMPLETED' && <p>Занятие завершено.</p>}
-    {room?.status === 'ACTIVE' && room.id && <>
-      <div className="edu-inline lesson-room-links">
-        {room.meetingUrl && /^https:\/\//i.test(room.meetingUrl) &&
-          <a className="edu-button" href={room.meetingUrl} target="_blank" rel="noopener noreferrer">Открыть Телемост</a>}
-      </div>
-      <div className={room.videoConfigured ? 'lesson-room-layout' : undefined}>
-        <Board key={room.id} path={`${root}/${room.id}/board`} />
-        {room.videoConfigured && <LessonCall key={room.id} path={`${root}/${room.id}/video-token`} />}
-      </div>
-    </>}
+    {room?.status === 'ACTIVE' && room.id && (boardOnly ?
+      <div className="lesson-board-page"><Board key={room.id} path={`${root}/${room.id}/board`} /></div> :
+      <LessonCall key={room.id} path={room.videoConfigured ? `${root}/${room.id}/video-token` : undefined} boardUrl={boardUrl}>
+        <Board path={`${root}/${room.id}/board`} />
+      </LessonCall>)}
     {confirmFinish && <Modal title="Завершить занятие?" close={() => setConfirmFinish(false)}>
       <p>Комната закроется для всех участников, содержимое доски будет удалено.</p>
       <Feedback message={operation.error} />
