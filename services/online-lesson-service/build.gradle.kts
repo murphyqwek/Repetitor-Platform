@@ -21,12 +21,12 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("org.springframework.boot:spring-boot-starter-jdbc")
     implementation("org.springframework.boot:spring-boot-starter-data-mongodb")
+    implementation("io.livekit:livekit-server:0.17.0")
     runtimeOnly("org.postgresql:postgresql")
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.apache.kafka:kafka-clients")
     testImplementation("io.minio:minio:8.6.0")
-    testImplementation("io.livekit:livekit-server:0.17.0")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 

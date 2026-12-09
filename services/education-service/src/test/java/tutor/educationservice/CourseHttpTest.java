@@ -378,6 +378,34 @@ class CourseHttpTest {
     }
 
     @Test
+    void managesTelemostLinkAndResolvesOnlyVisibleScheduledLessons() throws Exception {
+        UUID course = seed(TEACHER, "Онлайн-курс", "ACTIVE");
+        seedMember(course, STUDENT);
+        String root = "/api/v1/courses/" + course;
+        String link = "https://telemost.yandex.ru/j/12345678901234";
+        assertProblem(request("PUT", root + "/meeting-link", STUDENT, Map.of("meetingUrl", link)), 403, "ACCESS_DENIED");
+        assertProblem(request("PUT", root + "/meeting-link", TEACHER,
+                Map.of("meetingUrl", "https://telemost.yandex.ru.example.com/j/123")), 400, "INVALID_MEETING_LINK");
+        assertThat(json(request("PUT", root + "/meeting-link", TEACHER, Map.of("meetingUrl", link)))
+                .path("meetingUrl").asString()).isEqualTo(link);
+
+        var created = request("POST", root + "/lessons", TEACHER, Map.of(
+                "startsAt", NOW.plusSeconds(1800).toString(), "endsAt", NOW.plusSeconds(5400).toString()));
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        String access = root + "/schedule/" + json(created).path("singleLessonId").asString() + "/access";
+        var owner = json(get(TEACHER, access));
+        assertThat(owner.path("owner").asBoolean()).isTrue();
+        assertThat(owner.path("meetingUrl").asString()).isEqualTo(link);
+        var student = json(get(STUDENT, access));
+        assertThat(student.path("actorId").asString()).isEqualTo(STUDENT.toString());
+        assertThat(student.path("owner").asBoolean()).isFalse();
+        assertProblem(get(OTHER, access), 404, "NOT_FOUND");
+        assertThat(json(request("PUT", root + "/meeting-link", ADMIN, Map.of("meetingUrl", "")))
+                .path("meetingUrl").isNull()).isTrue();
+        assertThat(json(get(STUDENT, access)).path("meetingUrl").isNull()).isTrue();
+    }
+
+    @Test
     void duplicateTitlesAreAllowedAndStudentRoleDoesNotCancelTeacherRole() throws Exception {
         var first = json(create(MULTI, Map.of("title", "Одинаковое")));
         var second = json(create(MULTI, Map.of("title", "Одинаковое")));

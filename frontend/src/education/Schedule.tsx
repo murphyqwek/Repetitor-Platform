@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
+import Link from 'next/link';
 import { CalendarDays, ChevronLeft, ChevronRight, Plus, Repeat2 } from 'lucide-react';
 import { Actions, CursorButtons, Empty, Feedback, Field, Loading, Modal } from './controls';
 import { type Calendar, type Course, type Lesson, type Series, type Conflict, EducationError,
@@ -67,6 +68,7 @@ export function Schedule({ courseId, manage = false }: { courseId?: string; mana
           <div className="edu-agenda-slot" key={lessonKey(lesson)}>
             <strong>{clock(lesson.startsAt)}–{clock(lesson.endsAt)}</strong>
             <span>{courseId ? (lesson.kind === 'RECURRING' ? 'Регулярное занятие' : 'Разовое занятие') : <LessonCourse id={lesson.courseId} />}</span>
+            <Link className="text-link" href={onlineLessonPath(lesson)}>Открыть онлайн-занятие</Link>
             {manage && <div className="edu-inline">
               <button className="edu-text-button" onClick={() => setPlan({ kind: 'lesson', lesson })}>Перенести</button>
               <button className="edu-text-button edu-danger-text" onClick={() => setPlan({ kind: 'cancel', lesson })}>Отменить</button>
@@ -94,6 +96,11 @@ export function Schedule({ courseId, manage = false }: { courseId?: string; mana
 }
 
 function lessonKey(lesson: Lesson) { return lesson.singleLessonId || `${lesson.seriesId}:${lesson.originalDate}`; }
+
+function onlineLessonPath(lesson: Lesson) {
+  const date = lesson.originalDate ? `?date=${encodeURIComponent(lesson.originalDate)}` : '';
+  return `/online-lessons/${lesson.courseId}/${lesson.singleLessonId || lesson.seriesId}${date}`;
+}
 
 function LessonCourse({ id }: { id: string }) {
   const course = useResource<Course>(`/courses/${id}`);

@@ -27,6 +27,7 @@ services:
       EDUCATION_API_URL: http://education:8080
       ASSIGNMENT_API_URL: http://assignment:8080
       NOTIFICATION_API_URL: http://notification:8080
+      ONLINE_LESSON_API_URL: http://online-lesson:8080
     depends_on:
       identity:
         condition: service_healthy
@@ -495,6 +496,11 @@ services:
     restart: unless-stopped
     environment:
       LESSON_PORT: 8080
+      EDUCATION_API_URL: http://education:8080
+      LIVEKIT_URL: http://livekit:7880
+      LIVEKIT_PUBLIC_URL: ${LIVEKIT_PUBLIC_URL:-ws://127.0.0.1:${LIVEKIT_HTTP_PORT:-7880}}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
       LESSON_DB_URL: jdbc:postgresql://lesson-postgres:5432/online_lesson
       LESSON_DB_USER: ${LESSON_DB_USER:-online_lesson}
       LESSON_DB_PASSWORD: ${LESSON_DB_PASSWORD:-}

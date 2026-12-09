@@ -172,7 +172,7 @@ function CourseForm({ user, course, saved, close }: { user: Profile; course?: Co
 function CourseRoom({ id, user, back, openLibrary }: { id: string; user: Profile; back: () => void; openLibrary: () => void }) {
   const course = useResource<Course>(`/courses/${id}`);
   const [tab, setTab] = useState<CourseTab>('schedule');
-  const [dialog, setDialog] = useState<'rename' | 'delete'>();
+  const [dialog, setDialog] = useState<'rename' | 'delete' | 'meeting'>();
   const deletion = useAction(back);
   const current = course.data;
   if (!current) return <><button className="edu-back" onClick={back}><ArrowLeft />Курсы</button>
@@ -188,6 +188,7 @@ function CourseRoom({ id, user, back, openLibrary }: { id: string; user: Profile
     <PageHeading title={current.title}>
       {manage && <div className="edu-inline">
         <button className="edu-button" onClick={() => setDialog('rename')}><Pencil />Переименовать</button>
+        <button className="edu-button" onClick={() => setDialog('meeting')}>Настроить Телемост</button>
         <button className="edu-icon edu-danger-text" aria-label="Удалить курс" title="Удалить курс" onClick={() => setDialog('delete')}><Trash2 /></button>
       </div>}
     </PageHeading>
@@ -201,6 +202,7 @@ function CourseRoom({ id, user, back, openLibrary }: { id: string; user: Profile
     {tab === 'materials' && <CourseMaterials courseId={id} openLibrary={manage ? openLibrary : undefined} />}
     {tab === 'chat' && <Chat course={current} user={user} manage={manage} />}
     {dialog === 'rename' && <CourseForm user={user} course={current} close={() => setDialog(undefined)} saved={() => course.reload()} />}
+    {dialog === 'meeting' && <MeetingLinkForm course={current} close={() => setDialog(undefined)} saved={() => course.reload()} />}
     {dialog === 'delete' && <Modal title="Удалить курс?" close={() => setDialog(undefined)}>
       <p>Будут удалены расписание, участники и чат курса. Файлы библиотеки сохранятся.</p>
       <Feedback message={deletion.error} />
@@ -208,4 +210,31 @@ function CourseRoom({ id, user, back, openLibrary }: { id: string; user: Profile
         <button className="edu-destructive" disabled={deletion.busy} onClick={() => void deletion.run(() => request(`/courses/${id}`, 'DELETE'))}>Удалить курс</button></Actions>
     </Modal>}
   </>;
+}
+
+function MeetingLinkForm({ course, close, saved }: { course: Course; close: () => void; saved: () => void }) {
+  const action = useAction();
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const link = String(new FormData(event.currentTarget).get('meetingUrl') ?? '').trim();
+    void action.run(async () => {
+      await request(`/courses/${course.id}/meeting-link`, 'PUT', { meetingUrl: link || null });
+      saved();
+      close();
+    });
+  }
+  return <Modal title="Ссылка на Яндекс Телемост" close={close}>
+    <form className="edu-form-stack" onSubmit={submit}>
+      <Field label="Ссылка на встречу">
+        <input type="url" name="meetingUrl" defaultValue={course.meetingUrl || ''} maxLength={2048}
+          placeholder="https://telemost.yandex.ru/j/…" autoFocus />
+      </Field>
+      <p className="edu-muted">Эта ссылка появится в комнате каждого занятия курса. Чтобы удалить её, оставьте поле пустым.</p>
+      <Feedback message={action.error} />
+      <Actions>
+        <button type="button" className="edu-button" onClick={close}>Отмена</button>
+        <button className="edu-primary" disabled={action.busy}>Сохранить</button>
+      </Actions>
+    </form>
+  </Modal>;
 }

@@ -23,6 +23,7 @@ public class CourseController {
 
     public record CreateRequest(@NotBlank String title, UUID teacherId) {}
     public record RenameRequest(@NotBlank String title) {}
+    public record MeetingRequest(String meetingUrl) {}
 
     @PostMapping
     public ResponseEntity<CourseDto> create(@Valid @RequestBody CreateRequest body, @AuthenticationPrincipal Jwt jwt) {
@@ -38,6 +39,11 @@ public class CourseController {
     @PatchMapping("/{courseId}")
     public ResponseEntity<CourseDto> rename(@PathVariable UUID courseId, @Valid @RequestBody RenameRequest body) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(courses.rename(courseId, body.title()));
+    }
+
+    @PutMapping("/{courseId}/meeting-link")
+    public ResponseEntity<CourseDto> meetingLink(@PathVariable UUID courseId, @RequestBody MeetingRequest body) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(courses.changeMeetingLink(courseId, body.meetingUrl()));
     }
 
     @DeleteMapping("/{courseId}")

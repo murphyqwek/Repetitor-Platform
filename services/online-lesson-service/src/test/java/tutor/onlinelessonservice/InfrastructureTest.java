@@ -29,11 +29,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 @EnabledIfEnvironmentVariable(named = "LESSON_INFRA_TEST", matches = "true")
 class InfrastructureTest {
     @Test
-    void exposesHealthProbesAndDeniesUnimplementedApi() throws Exception {
+    void exposesHealthProbesAndRequiresAuthenticationForRooms() throws Exception {
         var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
         assertThat(get(client, "/actuator/health/liveness")).isEqualTo(200);
         assertThat(get(client, "/actuator/health/readiness")).isEqualTo(200);
-        assertThat(get(client, "/api/v1/online-lessons/current")).isEqualTo(403);
+        assertThat(get(client, "/api/v1/online-lessons/" + UUID.randomUUID())).isEqualTo(401);
     }
 
     @Test

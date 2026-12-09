@@ -42,5 +42,6 @@ public class Course {
     DeletionState deletionState() { return deletionState; }
     void beginDeletion() { this.deletionState = DeletionState.DELETING; }
     void rename(String title) { this.title = title; }
+    void changeMeetingUrl(String url) { meetingUrl = url; }
     CourseDto dto() { return new CourseDto(id, teacherId, title, meetingUrl, chatMode, createdAt); }
 }

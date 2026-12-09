@@ -26,6 +26,34 @@ public class CalendarService {
     }
 
     public record Calendar(String month, String timeZone, List<LessonDto> lessons) {}
+    public record LessonAccess(UUID actorId, String displayName, boolean owner, boolean administrator,
+                               UUID teacherId, String courseTitle, String meetingUrl, Instant startsAt, Instant endsAt) {}
+
+    @Transactional(readOnly = true)
+    public LessonAccess lessonAccess(UUID courseId, UUID lessonId, LocalDate originalDate) {
+        var course = courses.get(courseId);
+        var actor = CurrentUser.get();
+        boolean owner = actor.roles().contains(Role.TEACHER) && actor.id().equals(course.teacherId());
+        boolean administrator = actor.roles().contains(Role.ADMIN);
+        if (!owner && !administrator && !actor.roles().contains(Role.STUDENT)) throw missingLesson();
+
+        LessonDto lesson;
+        if (originalDate == null) {
+            lesson = lessons.findByIdAndCourseId(lessonId, courseId).orElseThrow(CalendarService::missingLesson).dto();
+        } else {
+            var rule = series.findByIdAndCourseId(lessonId, courseId).orElseThrow(CalendarService::missingLesson);
+            if (!rule.scheduled(originalDate)) throw missingLesson();
+            var change = exceptions.findBySeriesIdAndOriginalDate(lessonId, originalDate);
+            if (change.isPresent() && !change.get().rescheduled()) throw missingLesson();
+            lesson = change.map(row -> row.dto(rule)).orElseGet(() -> rule.occurrence(originalDate));
+        }
+        return new LessonAccess(actor.id(), actor.displayName(), owner, administrator, course.teacherId(),
+                course.title(), course.meetingUrl(), lesson.startsAt(), lesson.endsAt());
+    }
+
+    private static ApiException missingLesson() {
+        return new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "Занятие недоступно.");
+    }
 
     @Transactional(readOnly = true)
     public Calendar course(UUID courseId, String month) {

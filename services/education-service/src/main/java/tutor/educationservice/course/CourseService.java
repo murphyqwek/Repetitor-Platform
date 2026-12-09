@@ -1,5 +1,6 @@
 package tutor.educationservice.course;
 
+import java.net.URI;
 import java.time.Clock;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
@@ -62,6 +63,28 @@ public class CourseService {
         var course = managedForUpdate(id);
         course.rename(title.strip());
         return course.dto();
+    }
+
+    @Transactional
+    public CourseDto changeMeetingLink(UUID id, String link) {
+        var course = managedForUpdate(id);
+        String value = link == null || link.isBlank() ? null : link.strip();
+        if (value != null && !isTelemostLink(value)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_MEETING_LINK", "Укажите HTTPS-ссылку на встречу Яндекс Телемоста.");
+        }
+        course.changeMeetingUrl(value);
+        return course.dto();
+    }
+
+    private static boolean isTelemostLink(String value) {
+        if (value.length() > 2048) return false;
+        try {
+            var uri = URI.create(value);
+            return "https".equalsIgnoreCase(uri.getScheme()) && "telemost.yandex.ru".equalsIgnoreCase(uri.getHost())
+                    && uri.getPort() == -1 && uri.getUserInfo() == null && uri.getPath().matches("/j/[0-9]+/?");
+        } catch (IllegalArgumentException exception) {
+            return false;
+        }
     }
 
     @Transactional(readOnly = true)

@@ -1,0 +1,77 @@
+.lesson-room {
+  width: min(100% - 32px, 1440px);
+  margin: 24px auto;
+}
+
+.lesson-room-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin: 20px 0;
+}
+
+.lesson-room-heading h1,
+.lesson-room-heading p {
+  margin: 0 0 8px;
+}
+
+.lesson-room-links:not(:empty) {
+  margin-bottom: 16px;
+}
+
+.lesson-room-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(250px, 320px);
+  gap: 16px;
+  align-items: start;
+}
+
+.lesson-shared-board,
+.lesson-call {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+}
+
+.lesson-shared-board h2,
+.lesson-call h2 {
+  margin: 0 0 12px;
+  font-size: 1rem;
+}
+
+.lesson-shared-canvas {
+  height: max(540px, 65dvh);
+  overflow: hidden;
+  isolation: isolate;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.lesson-call-controls {
+  margin-bottom: 12px;
+}
+
+.lesson-video-tile {
+  margin: 0 0 12px;
+}
+
+.lesson-video-tile video {
+  display: block;
+  width: 100%;
+  max-height: 36vh;
+  background: #17191e;
+  border-radius: 8px;
+}
+
+.lesson-video-tile figcaption {
+  margin-top: 4px;
+  font-size: .875rem;
+}
+
+@media (max-width: 900px) {
+  .lesson-room-layout { grid-template-columns: minmax(0, 1fr); }
+  .lesson-call { grid-row: 1; }
+}

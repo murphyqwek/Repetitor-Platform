@@ -15,7 +15,10 @@ class HealthSecurityConfiguration {
         return http.authorizeHttpRequests(auth -> auth
                 .requestMatchers(HttpMethod.GET, "/actuator/health/liveness", "/actuator/health/readiness")
                 .permitAll()
+                // Every lesson endpoint requires a bearer credential checked against Education.
+                .requestMatchers("/api/v1/online-lessons/**").permitAll()
                 .anyRequest().denyAll())
+                .csrf(csrf -> csrf.ignoringRequestMatchers("/api/v1/online-lessons/**"))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .requestCache(AbstractHttpConfigurer::disable)
                 .build();

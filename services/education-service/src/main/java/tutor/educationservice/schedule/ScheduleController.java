@@ -3,6 +3,7 @@ package tutor.educationservice.schedule;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.net.URI;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 import org.springframework.http.*;
@@ -45,6 +46,12 @@ public class ScheduleController {
     @GetMapping("/courses/{courseId}/schedule")
     public ResponseEntity<CalendarService.Calendar> course(@PathVariable UUID courseId, @RequestParam String month) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(calendars.course(courseId, month));
+    }
+
+    @GetMapping("/courses/{courseId}/schedule/{lessonId}/access")
+    public ResponseEntity<CalendarService.LessonAccess> lessonAccess(@PathVariable UUID courseId,
+            @PathVariable UUID lessonId, @RequestParam(required = false) LocalDate originalDate) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(calendars.lessonAccess(courseId, lessonId, originalDate));
     }
 
     @GetMapping("/me/schedule")
