@@ -1,6 +1,6 @@
 'use client';
 
-import { ExternalLink, Mic, MicOff, MonitorUp, PhoneOff, SlidersHorizontal, Video, VideoOff, Volume2, Presentation } from 'lucide-react';
+import { ExternalLink, Eye, EyeOff, Mic, MicOff, MonitorUp, PhoneOff, SlidersHorizontal, Video, VideoOff, Volume2, Presentation } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Room, Track } from 'livekit-client';
 import { request, useAction } from '../education/client';
@@ -8,10 +8,10 @@ import { Feedback } from '../education/controls';
 import { LessonDevices, mediaError, type InputKind, type SelectedInputs } from './LessonDevices';
 
 type VideoGrant = { url: string; token: string };
-type ParticipantView = { id: string; name: string; local: boolean; camera?: Track; microphone: boolean };
+type TeacherCamera = { name: string; local: boolean; track: Track };
 type ScreenView = { id: string; name: string; track: Track };
 type CallView = {
-  participants: ParticipantView[];
+  teacherCamera?: TeacherCamera;
   screens: ScreenView[];
   audioTracks: { id: string; track: Track }[];
   microphone: boolean; camera: boolean; screen: boolean; audio: boolean;
@@ -30,25 +30,16 @@ function AttachedTrack({ track, local }: { track: Track; local?: boolean }) {
     : <video autoPlay playsInline muted={local} ref={node => { element.current = node; }} />;
 }
 
-function ParticipantTile({ person }: { person: ParticipantView }) {
-  const initials = person.name.trim().split(/\s+/).slice(0, 2).map(part => [...part][0]).join('').toLocaleUpperCase('ru-RU');
-  return <figure className="lesson-person">
-    {person.camera ? <AttachedTrack track={person.camera} local={person.local} /> :
-      <span className="lesson-person-avatar" aria-hidden="true">{initials}</span>}
-    <figcaption className="lesson-person-label">
-      {!person.microphone && <MicOff aria-label="Микрофон выключен" size={14} />}
-      <span>{person.name}{person.local ? ' (вы)' : ''}</span>
-    </figcaption>
-  </figure>;
-}
-
-export function LessonCall({ path, boardUrl, children }: { path?: string; boardUrl: string; children: ReactNode }) {
+export function LessonCall({ path, teacherId, boardUrl, children }: {
+  path?: string; teacherId: string; boardUrl: string; children: ReactNode;
+}) {
   const current = useRef<Room | null>(null);
   const connecting = useRef<AbortController | null>(null);
   const action = useAction();
   const [call, setCall] = useState<CallView>();
   const [boardOpen, setBoardOpen] = useState(!path);
   const [boardMounted, setBoardMounted] = useState(!path);
+  const [teacherCameraHidden, setTeacherCameraHidden] = useState(false);
   const [settings, setSettings] = useState(false);
   const [selected, setSelected] = useState<SelectedInputs>({});
   const [mediaBusy, setMediaBusy] = useState(false);
@@ -66,21 +57,20 @@ export function LessonCall({ path, boardUrl, children }: { path?: string; boardU
     const participants = [room.localParticipant, ...room.remoteParticipants.values()];
     const screens: ScreenView[] = [];
     const audioTracks: CallView['audioTracks'] = [];
-    const tiles = participants.map(participant => {
+    let teacherCamera: TeacherCamera | undefined;
+    for (const participant of participants) {
       const local = participant === room.localParticipant;
       const name = participant.name || (local ? 'Вы' : 'Участник');
-      let camera: Track | undefined;
       for (const publication of participant.getTrackPublications()) {
         const { track, trackSid, source, isMuted } = publication;
         if (!track || isMuted) continue;
         if (source === 'screen_share') screens.push({ id: trackSid, name, track });
-        else if (source === 'camera') camera = track;
+        else if (source === 'camera' && participant.identity === teacherId) teacherCamera = { name, local, track };
         else if (!local && track.kind === 'audio') audioTracks.push({ id: trackSid, track });
       }
-      return { id: participant.identity, name, local, camera, microphone: participant.isMicrophoneEnabled };
-    });
+    }
     setCall({
-      participants: tiles, screens, audioTracks,
+      teacherCamera, screens, audioTracks,
       microphone: room.localParticipant.isMicrophoneEnabled,
       camera: room.localParticipant.isCameraEnabled,
       screen: room.localParticipant.isScreenShareEnabled,
@@ -164,6 +154,8 @@ export function LessonCall({ path, boardUrl, children }: { path?: string; boardU
   }
 
   const showScreens = Boolean(call?.screens.length);
+  const teacherCamera = call?.teacherCamera;
+  const teacherCameraLabel = teacherCameraHidden ? 'Показать камеру преподавателя' : 'Скрыть камеру преподавателя';
   const microphoneLabel = call?.microphone ? 'Выключить микрофон' : 'Включить микрофон';
   const cameraLabel = call?.camera ? 'Выключить камеру' : 'Включить камеру';
   const screenLabel = call?.screen ? 'Остановить показ экрана' : 'Показать экран';
@@ -171,20 +163,15 @@ export function LessonCall({ path, boardUrl, children }: { path?: string; boardU
   return <section className="lesson-call" aria-label="Комната занятия">
     <div className="lesson-stage">
       <div className="lesson-stage-video" data-sharing={showScreens || undefined} hidden={boardOpen} aria-label="Камеры и экраны">
-        {call ? <>
-          {showScreens && <div className="lesson-screen-grid">{call.screens.map(screen =>
-            <figure className="lesson-screen" key={screen.id}>
-              <AttachedTrack track={screen.track} local />
-              <figcaption className="lesson-person-label">{screen.name} · демонстрация</figcaption>
-            </figure>)}</div>}
-          <div className="lesson-people" data-single={call.participants.length === 1 || undefined}>
-            {call.participants.map(person => <ParticipantTile key={person.id} person={person} />)}
-          </div>
-        </> : <div className="lesson-stage-empty">
-          <span className="lesson-stage-icon"><Video aria-hidden="true" size={30} /></span>
-          <h2>{path ? 'Видеозвонок' : 'Встроенное видео недоступно'}</h2>
-          {path && <p>Проверьте камеру и микрофон перед подключением.</p>}
-        </div>}
+        {call && showScreens && <div className="lesson-screen-grid">{call.screens.map(screen =>
+          <figure className="lesson-screen" key={screen.id}>
+            <AttachedTrack track={screen.track} local />
+            <figcaption className="lesson-person-label">{screen.name} · демонстрация</figcaption>
+          </figure>)}</div>}
+        {teacherCamera && !teacherCameraHidden && <figure className="lesson-teacher-camera" aria-label="Камера преподавателя">
+          <AttachedTrack track={teacherCamera.track} local={teacherCamera.local} />
+          <figcaption className="lesson-person-label">{teacherCamera.name}</figcaption>
+        </figure>}
       </div>
       {boardMounted && <div className="lesson-stage-board" hidden={!boardOpen}>{children}</div>}
       {call?.audioTracks.map(({ id, track }) => <AttachedTrack key={id} track={track} />)}
@@ -211,6 +198,10 @@ export function LessonCall({ path, boardUrl, children }: { path?: string; boardU
         {call && <button type="button" className="lesson-tool" aria-pressed={call.screen}
           disabled={mediaBusy} onClick={() => void toggle('screen')}>
           <MonitorUp aria-hidden="true" /> {screenLabel}
+        </button>}
+        {!boardOpen && teacherCamera && <button type="button" className="lesson-tool lesson-icon-tool"
+          aria-label={teacherCameraLabel} title={teacherCameraLabel} onClick={() => setTeacherCameraHidden(previous => !previous)}>
+          {teacherCameraHidden ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
         </button>}
         <button type="button" className="lesson-tool" aria-pressed={boardOpen} onClick={() => {
           setBoardMounted(true);

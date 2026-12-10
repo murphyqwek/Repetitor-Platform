@@ -1,5 +1,6 @@
 package tutor.onlinelessonservice.room;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -7,6 +8,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpStatus;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -47,6 +49,7 @@ class LessonRoomsTest {
 
         var started = rooms.start(first, TOKEN);
         assertThat(started.status()).isEqualTo("ACTIVE");
+        assertThat(started.teacherId()).isEqualTo(fixture.teacher);
         assertThat(rooms.start(first, TOKEN)).isEqualTo(started);
         assertThatThrownBy(() -> rooms.start(next, TOKEN)).isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("уже идёт другое");
@@ -77,6 +80,60 @@ class LessonRoomsTest {
         assertThat(rooms.finish(started.id(), TOKEN).status()).isEqualTo("COMPLETED");
         rooms.cleanup();
         verify(access, atLeast(2)).release(reservation.getValue());
+    }
+
+    @Test
+    void savesImageAndSceneInTheSameRevision() throws Exception {
+        var fixture = new Fixture(access);
+        var id = rooms.start(fixture.lesson(), TOKEN).id();
+        var image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aM4sAAAAASUVORK5CYII=";
+        var scene = """
+                {"revision":0,"elements":[{"id":"photo","type":"image","version":1,"versionNonce":10,
+                  "isDeleted":false,"fileId":"photo-file"}],
+                 "files":{"photo-file":{"id":"photo-file","mimeType":"image/png","created":123,"dataURL":"%s"}}}
+                """.formatted(image);
+        assertThat(rooms.saveBoard(id, TOKEN, boardRequest(scene))).isEqualTo(1);
+        assertThat(rooms.board(id, TOKEN, 1L)).isNull();
+        var saved = rooms.board(id, TOKEN, null);
+        assertThat(saved.elements().get(0).path("fileId").asString()).isEqualTo("photo-file");
+        assertThat(saved.files().path("photo-file").path("dataURL").asString()).isEqualTo(image);
+        assertThatThrownBy(() -> rooms.saveBoard(id, TOKEN, boardRequest(scene)))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("409");
+        assertThatThrownBy(() -> rooms.saveBoard(id, TOKEN,
+                boardRequest(scene.replace("\"revision\":0", "\"revision\":1").replace(image, "https://example.test/photo.png"))))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("400");
+        assertThat(rooms.saveBoard(id, TOKEN, boardRequest("{\"revision\":1,\"elements\":[]}"))).isEqualTo(2);
+        assertThat(rooms.board(id, TOKEN, null).files().isEmpty()).isTrue();
+    }
+
+    @Test
+    void studentsCanReadAndRaiseTheirOwnHandButCannotSaveTheBoard() {
+        var fixture = new Fixture(access);
+        var ref = fixture.lesson();
+        var id = rooms.start(ref, TOKEN).id();
+        String studentToken = "Bearer student";
+        var studentId = UUID.randomUUID();
+        when(access.require(ref, studentToken)).thenReturn(new LessonAccess.Context(studentId, "Ученик", false, false,
+                fixture.teacher, "Курс", null, fixture.start, fixture.end));
+
+        assertThat(rooms.resolve(ref, studentToken).canEditBoard()).isFalse();
+        assertThat(rooms.board(id, studentToken, null).revision()).isZero();
+        assertThatThrownBy(() -> rooms.saveBoard(id, studentToken, boardRequest("{\"revision\":0,\"elements\":[]}")))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("403");
+        assertThat(rooms.setHand(id, studentToken, true).handRaised()).isTrue();
+        assertThat(rooms.resolve(ref, studentToken).raisedHands()).isEmpty();
+        assertThat(rooms.resolve(ref, TOKEN).raisedHands())
+                .containsExactly(new LessonRooms.RaisedHand(studentId.toString(), "Ученик"));
+        assertThatThrownBy(() -> rooms.setHand(id, TOKEN, true))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("403");
+        assertThat(rooms.setHand(id, studentToken, false).handRaised()).isFalse();
+        assertThat(rooms.resolve(ref, TOKEN).raisedHands()).isEmpty();
+    }
+
+    private static MockHttpServletRequest boardRequest(String json) {
+        var request = new MockHttpServletRequest();
+        request.setContent(json.getBytes(StandardCharsets.UTF_8));
+        return request;
     }
 
     private static class Fixture {

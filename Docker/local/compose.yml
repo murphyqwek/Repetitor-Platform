@@ -77,6 +77,7 @@ services:
       JWT_PRIVATE_KEY_PATH: /run/keys/jwt_private.pem
       JWT_PUBLIC_KEY_PATH: /run/keys/jwt_public.pem
       STUDENT_CREDENTIALS_KEY: ${STUDENT_CREDENTIALS_KEY:?set STUDENT_CREDENTIALS_KEY in .env}
+      IDENTITY_SECURITY_COOKIES_SECURE: ${IDENTITY_SECURITY_COOKIES_SECURE:-false}
       ASSIGNMENT_IDENTITY_SIGNING_KEY: ${ASSIGNMENT_IDENTITY_SIGNING_KEY:?set ASSIGNMENT_IDENTITY_SIGNING_KEY in .env}
       NOTIFICATION_IDENTITY_SIGNING_KEY: ${NOTIFICATION_IDENTITY_SIGNING_KEY:-}
     volumes:
@@ -499,7 +500,7 @@ services:
       LESSON_PORT: 8080
       LESSON_EDUCATION_SIGNING_KEY: ${LESSON_EDUCATION_SIGNING_KEY:-}
       EDUCATION_API_URL: http://education:8080
-      LIVEKIT_URL: http://livekit:7880
+      LIVEKIT_URL: ${LIVEKIT_INTERNAL_URL:-http://livekit:7880}
       LIVEKIT_PUBLIC_URL: ${LIVEKIT_PUBLIC_URL:-ws://127.0.0.1:${LIVEKIT_HTTP_PORT:-7880}}
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
@@ -566,6 +567,8 @@ services:
       - "127.0.0.1:${LESSON_MONGO_HOST_PORT:-27018}:27017"
     volumes:
       - lesson_mongo_data:/data/db
+    tmpfs:
+      - /tmp:mode=1777
 
   lesson-mongo-init:
     profiles: [lesson]
@@ -611,7 +614,7 @@ services:
         rtc:
           tcp_port: 7881
           udp_port: 7882
-          node_ip: 127.0.0.1
+          node_ip: ${LIVEKIT_RTC_IP:-127.0.0.1}
         room:
           auto_create: false
           enable_remote_unmute: false
@@ -619,8 +622,8 @@ services:
       LIVEKIT_KEYS: "${LIVEKIT_API_KEY:-}: ${LIVEKIT_API_SECRET:-}"
     ports:
       - "127.0.0.1:${LIVEKIT_HTTP_PORT:-7880}:7880"
-      - "127.0.0.1:7881:7881/tcp"
-      - "127.0.0.1:7882:7882/udp"
+      - "${LIVEKIT_RTC_BIND_IP:-127.0.0.1}:7881:7881/tcp"
+      - "${LIVEKIT_RTC_BIND_IP:-127.0.0.1}:7882:7882/udp"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:7880/"]
       interval: 5s

@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { ArrowLeft, ExternalLink } from 'lucide-react';
+import { ArrowLeft, ExternalLink, Hand } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { clock, describe, displayDay, EducationError, request, useAction } from '../education/client';
 import { Actions, Feedback, Loading, Modal } from '../education/controls';
@@ -15,6 +15,7 @@ const Board = dynamic(() => import('./SharedBoard').then(module => module.Shared
 
 type Room = {
   id: string | null;
+  teacherId: string;
   courseTitle: string;
   meetingUrl: string | null;
   startsAt: string;
@@ -23,6 +24,10 @@ type Room = {
   canStart: boolean;
   canFinish: boolean;
   videoConfigured: boolean;
+  canEditBoard: boolean;
+  canRaiseHand: boolean;
+  handRaised: boolean;
+  raisedHands: { studentId: string; displayName: string }[];
 };
 
 const root = '/online-lessons';
@@ -34,6 +39,7 @@ export function OnlineLesson({ courseId, lessonId, date, boardOnly = false }: {
   const [error, setError] = useState('');
   const [confirmFinish, setConfirmFinish] = useState(false);
   const operation = useAction();
+  const handAction = useAction();
   const mutation = useRef(0);
 
   const ref = useMemo(() => date
@@ -80,7 +86,19 @@ export function OnlineLesson({ courseId, lessonId, date, boardOnly = false }: {
     });
   }
 
-  return <main className="lesson-room" data-active={room?.status === 'ACTIVE' || undefined}>
+  function toggleHand() {
+    if (!room?.canRaiseHand || !room.id) return;
+    void handAction.run(async () => {
+      mutation.current += 1;
+      try {
+        setRoom(await request<Room>(`${root}/${room.id}/hand`, 'PUT', !room.handRaised));
+      } finally {
+        mutation.current += 1;
+      }
+    });
+  }
+
+  return <main className="lesson-room" data-active={room?.status === 'ACTIVE' || undefined} data-board-only={boardOnly || undefined}>
     <header className="lesson-room-heading">
       <Link href={boardOnly ? lessonUrl + (date ? `?date=${date}` : '') : '/learn'} className="lesson-back"
         aria-label={boardOnly ? 'Вернуться в комнату' : 'В учебный кабинет'} title={boardOnly ? 'Вернуться в комнату' : 'В учебный кабинет'}>
@@ -91,6 +109,10 @@ export function OnlineLesson({ courseId, lessonId, date, boardOnly = false }: {
         {room && <p className="edu-muted">{displayDay(room.startsAt)} · {clock(room.startsAt)}–{clock(room.endsAt)} МСК</p>}
       </div>
       <div className="lesson-room-links">
+        {room?.canRaiseHand && <button type="button" className="edu-button" disabled={handAction.busy}
+          aria-pressed={room.handRaised} onClick={toggleHand}>
+          <Hand aria-hidden="true" /> {room.handRaised ? 'Опустить руку' : 'Поднять руку'}
+        </button>}
         {room?.status === 'ACTIVE' && room.meetingUrl && /^https:\/\//i.test(room.meetingUrl) &&
           <a className="edu-button" href={room.meetingUrl} target="_blank" rel="noopener noreferrer">
             <ExternalLink aria-hidden="true" /> Телемост
@@ -100,16 +122,22 @@ export function OnlineLesson({ courseId, lessonId, date, boardOnly = false }: {
         </button>}
       </div>
     </header>
-    <Feedback message={error || (confirmFinish ? '' : operation.error)} />
+    <Feedback message={error || handAction.error || (confirmFinish ? '' : operation.error)} />
+    {room?.canEditBoard && <div aria-live="polite">
+      {room.raisedHands.length > 0 && <p className="lesson-raised-hands">
+        <Hand aria-hidden="true" /> Подняли руку — {room.raisedHands.map(hand => hand.displayName).join(', ')}
+      </p>}
+    </div>}
     {!room && !error && <Loading />}
     {room?.status === 'SCHEDULED' && (room.canStart && !boardOnly
       ? <button className="edu-primary" disabled={operation.busy} onClick={() => change('start')}>Начать занятие</button>
       : <p>Комната откроется, когда преподаватель начнёт занятие. Начать можно за 15 минут до занятия.</p>)}
     {room?.status === 'COMPLETED' && <p>Занятие завершено.</p>}
     {room?.status === 'ACTIVE' && room.id && (boardOnly ?
-      <div className="lesson-board-page"><Board key={room.id} path={`${root}/${room.id}/board`} /></div> :
-      <LessonCall key={room.id} path={room.videoConfigured ? `${root}/${room.id}/video-token` : undefined} boardUrl={boardUrl}>
-        <Board path={`${root}/${room.id}/board`} />
+      <div className="lesson-board-page"><Board key={room.id} path={`${root}/${room.id}/board`} canEdit={room.canEditBoard} /></div> :
+      <LessonCall key={room.id} path={room.videoConfigured ? `${root}/${room.id}/video-token` : undefined}
+        teacherId={room.teacherId} boardUrl={boardUrl}>
+        <Board path={`${root}/${room.id}/board`} canEdit={room.canEditBoard} />
       </LessonCall>)}
     {confirmFinish && <Modal title="Завершить занятие?" close={() => setConfirmFinish(false)}>
       <p>Комната закроется для всех участников, содержимое доски будет удалено.</p>

@@ -61,6 +61,12 @@ class LessonRoomController {
         return privateResponse(Map.of("revision", rooms.saveBoard(id.toString(), token, request)));
     }
 
+    @PutMapping("/{id}/hand")
+    ResponseEntity<LessonRooms.View> hand(@PathVariable UUID id, @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String token,
+            @RequestBody boolean raised) {
+        return privateResponse(rooms.setHand(id.toString(), token, raised));
+    }
+
     @ExceptionHandler(ResponseStatusException.class)
     ResponseEntity<ProblemDetail> problem(ResponseStatusException failure) {
         return ResponseEntity.status(failure.getStatusCode()).cacheControl(CacheControl.noStore()).body(failure.getBody());

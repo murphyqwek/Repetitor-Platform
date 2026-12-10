@@ -10,7 +10,7 @@ async function proxy(request: NextRequest, { params }: Params) {
   if (root === 'online-lessons') {
     const [, id, action] = path;
     const known = id && ((path.length === 2 && (id === 'resolve' || id === 'start' || uuid.test(id)))
-      || (path.length === 3 && uuid.test(id) && ['board', 'finish', 'video-token'].includes(action)));
+      || (path.length === 3 && uuid.test(id) && ['board', 'finish', 'video-token', 'hand'].includes(action)));
     if (!known) return problem(404, 'Раздел не найден.');
     return proxyPublicApi(request, lessonOrigin, path.join('/'), 'Сервис онлайн-занятий недоступен.');
   }

@@ -9,6 +9,17 @@
   min-height: calc(100dvh - 40px);
 }
 
+.lesson-room[data-board-only] {
+  width: auto;
+  margin: 0;
+  min-height: 100dvh;
+}
+
+.lesson-room[data-board-only] .lesson-room-heading {
+  margin: 0;
+  padding: 8px 12px;
+}
+
 .lesson-room-heading {
   display: flex;
   align-items: center;
@@ -49,6 +60,23 @@
   justify-content: flex-end;
 }
 
+.lesson-room-links button[aria-pressed=true],
+.lesson-raised-hands {
+  color: var(--accent-hover);
+  background: var(--blush);
+}
+
+.lesson-raised-hands {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 12px 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+}
+
+.lesson-raised-hands svg { flex: 0 0 18px; }
+
 .lesson-call,
 .lesson-board-page {
   display: flex;
@@ -79,44 +107,13 @@
 .lesson-stage-board[hidden] { display: none; }
 
 .lesson-stage-video {
+  position: relative;
   display: grid;
   grid-template-rows: minmax(0, 1fr);
   align-items: stretch;
   padding: clamp(10px, 1.7vw, 24px);
 }
 
-.lesson-stage-video[data-sharing] {
-  grid-template-rows: minmax(0, 1fr) clamp(96px, 17dvh, 156px);
-  gap: 12px;
-}
-
-.lesson-stage-empty {
-  align-self: center;
-  justify-self: center;
-  max-width: 27rem;
-  padding: 20px;
-  text-align: center;
-}
-
-.lesson-stage-icon,
-.lesson-person-avatar {
-  display: grid;
-  place-items: center;
-  background: #554154;
-  color: #f9e3f0;
-}
-
-.lesson-stage-icon {
-  width: 66px;
-  height: 66px;
-  margin: 0 auto 16px;
-  border-radius: 21px;
-}
-
-.lesson-stage-empty h2 { margin: 0; font-size: 1.4rem; }
-.lesson-stage-empty p { margin: 8px 0 0; color: #ded3df; }
-
-.lesson-people,
 .lesson-screen-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
@@ -126,16 +123,16 @@
   gap: 12px;
 }
 
-.lesson-people[data-single] { grid-template-columns: minmax(0, 1fr); }
-
-.lesson-stage-video[data-sharing] .lesson-people {
-  display: flex;
-  overflow: auto hidden;
+.lesson-stage-video[data-sharing] .lesson-teacher-camera {
+  position: absolute;
+  right: clamp(18px, 2.4vw, 36px);
+  bottom: clamp(18px, 2.4vw, 36px);
+  width: clamp(104px, 22vw, 240px);
+  aspect-ratio: 4 / 3;
+  box-shadow: 0 4px 16px #0006;
 }
 
-.lesson-stage-video[data-sharing] .lesson-person { flex: 0 0 clamp(120px, 22vw, 220px); }
-
-.lesson-person,
+.lesson-teacher-camera,
 .lesson-screen {
   position: relative;
   display: grid;
@@ -149,53 +146,33 @@
   background: #373440;
 }
 
-.lesson-screen { background: #17171e; }
+.lesson-screen,
+.lesson-teacher-camera { background: #17171e; }
 
-.lesson-person video,
+.lesson-teacher-camera video,
 .lesson-screen video {
   position: absolute;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
 }
 
-.lesson-screen video { object-fit: contain; }
-
-.lesson-person-avatar {
-  width: clamp(56px, 9vw, 118px);
-  aspect-ratio: 1;
-  border-radius: 36%;
-  font-size: clamp(1.3rem, 3vw, 2.45rem);
-  font-weight: 700;
-}
-
-.lesson-stage-video[data-sharing] .lesson-person-avatar {
-  width: 44px;
-  font-size: 1rem;
-}
+.lesson-stage-video[data-sharing] .lesson-teacher-camera video { object-fit: cover; }
 
 .lesson-person-label {
   position: absolute;
   bottom: 10px;
   left: 10px;
-  display: flex;
-  align-items: center;
-  gap: 7px;
   max-width: calc(100% - 20px);
+  overflow: hidden;
   padding: 5px 9px;
   border-radius: 8px;
   background: #16141bd9;
   color: #fff;
   font-size: .8rem;
-}
-
-.lesson-person-label span {
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
-.lesson-person-label svg { flex: none; }
 
 .lesson-stage-board,
 .lesson-board-page {
@@ -204,9 +181,7 @@
 }
 
 .lesson-board-page {
-  min-height: max(410px, calc(100dvh - 112px));
-  border: 1px solid var(--border);
-  border-radius: 16px;
+  min-height: 350px;
   overflow: hidden;
 }
 
@@ -226,6 +201,15 @@
   min-height: 350px;
   overflow: hidden;
   isolation: isolate;
+}
+
+.lesson-shared-canvas > .excalidraw.excalidraw-container {
+  position: absolute;
+  inset: 0;
+}
+
+.lesson-shared-canvas .excalidraw :is(.main-menu-trigger, .default-sidebar-trigger, .default-sidebar) {
+  display: none !important;
 }
 
 .lesson-toolbar {

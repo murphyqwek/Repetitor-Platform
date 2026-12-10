@@ -8,8 +8,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
@@ -32,19 +35,23 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 class LessonRooms {
     private static final Logger LOG = LoggerFactory.getLogger(LessonRooms.class);
-    private static final Set<String> SHAPES = Set.of("rectangle", "diamond", "ellipse", "text", "line", "arrow", "freedraw", "frame");
+    private static final Set<String> SHAPES = Set.of("rectangle", "diamond", "ellipse", "text", "line", "arrow", "freedraw", "frame", "image");
     private static final Set<String> STROKES = Set.of("line", "arrow", "freedraw");
+    private static final Pattern FILE_ID = Pattern.compile("[A-Za-z0-9_-]{1,128}");
+    private static final Pattern IMAGE_DATA = Pattern.compile("data:image/(?:png|jpeg|gif|webp|bmp|x-icon|avif|jfif);base64,[A-Za-z0-9+/]++={0,2}");
 
     @Document("lesson_rooms")
     record Room(@Id String id, LessonAccess.Ref ref, String teacherId, Instant startedAt, Instant deadline,
                 Instant scheduledStart, Instant scheduledEnd, boolean active, boolean closeMedia,
-                long revision, String elements, String guardId) {
+                long revision, String elements, String files, String guardId, Map<String, String> raisedHands) {
         String mediaName() { return "lesson-" + id; }
     }
 
-    record View(String id, String courseTitle, String meetingUrl, Instant startsAt, Instant endsAt, String status,
-                boolean canStart, boolean canFinish, boolean videoConfigured) {}
-    record Board(long revision, JsonNode elements) {}
+    record View(String id, UUID teacherId, String courseTitle, String meetingUrl, Instant startsAt, Instant endsAt, String status,
+                boolean canStart, boolean canFinish, boolean videoConfigured, boolean canEditBoard,
+                boolean canRaiseHand, boolean handRaised, List<RaisedHand> raisedHands) {}
+    record RaisedHand(String studentId, String displayName) {}
+    record Board(long revision, JsonNode elements, JsonNode files) {}
 
     private final MongoTemplate store;
     private final LessonAccess access;
@@ -119,7 +126,7 @@ class LessonRooms {
         }
         try {
             return store.insert(new Room(id(ref), ref, context.teacherId().toString(), null, now.plusSeconds(300),
-                    null, null, true, false, 0, "[]", UUID.randomUUID().toString()));
+                    null, null, true, false, 0, "[]", "{}", UUID.randomUUID().toString(), Map.of()));
         } catch (DuplicateKeyException exception) {
             var claimed = store.findById(id(ref), Room.class);
             if (claimed == null) throw conflict("У преподавателя уже идёт другое онлайн-занятие.");
@@ -169,14 +176,16 @@ class LessonRooms {
     }
 
     Board board(String id, String credential, Long knownRevision) {
-        var room = active(id, credential);
+        var room = active(id, credential, false);
         if (knownRevision != null && knownRevision == room.revision()) return null;
-        return new Board(room.revision(), json.readTree(room.elements()));
+        return new Board(room.revision(), json.readTree(room.elements()),
+                room.files() == null ? json.createObjectNode() : json.readTree(room.files()));
     }
 
     long saveBoard(String id, String credential, HttpServletRequest request) throws IOException {
-        active(id, credential);
-        final int maxBytes = 2 * 1024 * 1024;
+        active(id, credential, true);
+        // Keep the entire scene below MongoDB's 16 MiB document limit.
+        final int maxBytes = 12 * 1024 * 1024;
         var bytes = request.getInputStream().readNBytes(maxBytes + 1);
         if (bytes.length > maxBytes) {
             throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE, "Доска достигла предельного размера.");
@@ -184,11 +193,14 @@ class LessonRooms {
         var body = json.readTree(bytes);
         var revision = body == null ? null : body.get("revision");
         var elements = body == null ? null : body.get("elements");
+        var files = body == null ? null : body.get("files");
+        if (files == null) files = json.createObjectNode();
         if (revision == null || !revision.isIntegralNumber() || !revision.canConvertToLong()
-                || elements == null || !elements.isArray() || elements.size() > 5000) {
+                || elements == null || !elements.isArray() || elements.size() > 5000 || !files.isObject()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Некорректное состояние доски.");
         }
         var seen = new HashSet<String>();
+        var imageIds = new HashSet<String>();
         for (var element : elements) {
             String elementId = element.path("id").asString("");
             String type = element.path("type").asString("");
@@ -201,14 +213,53 @@ class LessonRooms {
                     || (!link.isEmpty() && !link.matches("(?i)https?://[^\\s]+"))) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Объект не поддерживается на общей доске.");
             }
+            if ("image".equals(type) && !element.path("isDeleted").asBoolean()) {
+                imageIds.add(element.path("fileId").asString(""));
+            }
         }
-        active(id, credential);
+        validateImages(files, imageIds);
+        active(id, credential, true);
         var criteria = Criteria.where("_id").is(id).and("active").is(true).and("deadline").gt(Instant.now())
                 .and("revision").is(revision.asLong());
         var result = store.updateFirst(Query.query(criteria),
-                new Update().set("elements", elements.toString()).inc("revision", 1), Room.class);
+                new Update().set("elements", elements.toString()).set("files", files.toString()).inc("revision", 1), Room.class);
         if (result.getModifiedCount() == 0) throw conflict("Доска изменилась. Загружаем свежую версию.");
         return revision.asLong() + 1;
+    }
+
+    View setHand(String id, String credential, boolean raised) {
+        LessonAccess.requireBearer(credential);
+        var room = room(id);
+        var context = access.require(room.ref(), credential);
+        requireActive(room, context);
+        if (context.owner() || context.administrator()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Поднять руку может ученик.");
+        }
+        var field = "raisedHands." + context.actorId();
+        var update = new Update();
+        if (raised) update.set(field, context.displayName() == null ? "Ученик" : context.displayName());
+        else update.unset(field);
+        var query = Query.query(Criteria.where("_id").is(id).and("active").is(true).and("deadline").gt(Instant.now()));
+        store.updateFirst(query, update, Room.class);
+        var latest = room(id);
+        requireActive(latest, context);
+        return view(context, latest);
+    }
+
+    private static void validateImages(JsonNode files, Set<String> imageIds) {
+        if (files.size() != imageIds.size()) throw invalidImage();
+        for (String id : imageIds) {
+            var file = files.path(id);
+            var data = file.path("dataURL").asString("");
+            var mime = file.path("mimeType").asString("");
+            if (!FILE_ID.matcher(id).matches() || !id.equals(file.path("id").asString(""))
+                    || !file.path("created").canConvertToLong() || !data.startsWith("data:" + mime + ";base64,")
+                    || !IMAGE_DATA.matcher(data).matches()) throw invalidImage();
+        }
+    }
+
+    private static ResponseStatusException invalidImage() {
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST, "На доске поддерживаются только вложенные растровые изображения.");
     }
 
     @Scheduled(fixedDelay = 15000)
@@ -243,13 +294,17 @@ class LessonRooms {
         store.updateMulti(starting, new Update().set("active", false), Room.class);
         var started = Query.of(rooms).addCriteria(Criteria.where("active").is(true).and("startedAt").ne(null));
         store.updateMulti(started, new Update().set("active", false).set("closeMedia", media.configured())
-                .set("elements", "[]"), Room.class);
+                .set("elements", "[]").unset("files").unset("raisedHands"), Room.class);
     }
 
-    private Room active(String id, String credential) {
+    private Room active(String id, String credential, boolean editing) {
         LessonAccess.requireBearer(credential);
         var room = room(id);
-        requireActive(room, access.require(room.ref(), credential));
+        var context = access.require(room.ref(), credential);
+        requireActive(room, context);
+        if (editing && !context.owner() && !context.administrator()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Редактировать доску может преподаватель.");
+        }
         return room;
     }
 
@@ -274,10 +329,14 @@ class LessonRooms {
         var now = Instant.now();
         boolean scheduled = room == null || room.startedAt() == null;
         boolean active = !scheduled && isActive(room, context, now);
-        return new View(scheduled ? null : room.id(), context.courseTitle(), active ? context.meetingUrl() : null,
+        boolean staff = context.owner() || context.administrator();
+        var hands = active && room.raisedHands() != null ? room.raisedHands() : Map.<String, String>of();
+        return new View(scheduled ? null : room.id(), context.teacherId(), context.courseTitle(), active ? context.meetingUrl() : null,
                 context.startsAt(), context.endsAt(), scheduled ? "SCHEDULED" : active ? "ACTIVE" : "COMPLETED",
-                scheduled && canStart(context, now), active && (context.owner() || context.administrator()),
-                active && media.configured());
+                scheduled && canStart(context, now), active && staff, active && media.configured(), active && staff,
+                active && !staff, hands.containsKey(context.actorId().toString()), staff
+                        ? hands.entrySet().stream().map(hand -> new RaisedHand(hand.getKey(), hand.getValue())).toList()
+                        : List.of());
     }
 
     private static boolean canStart(LessonAccess.Context context, Instant now) {
