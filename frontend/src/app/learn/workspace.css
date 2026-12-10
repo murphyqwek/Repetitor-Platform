@@ -249,6 +249,7 @@
   overflow-wrap: anywhere;
 }
 .edu-row strong { font-size: 13px; }
+.edu-row-title { border: 0; padding: 0; background: transparent; color: inherit; text-align: left; }
 .edu-row small, .edu-access-list small { display: block; font-size: 11px; color: var(--secondary); margin-top: 2px; }
 .edu-menu { position: relative; }
 .edu-menu summary { list-style: none; }

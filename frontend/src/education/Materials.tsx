@@ -68,7 +68,9 @@ export function Library({ user }: { user: Profile }) {
       {content.data && !content.data.folders.length && !content.data.files.length && <Empty icon={<FolderOpen />} title="В папке пусто" />}
       {content.data?.folders.map(folder => <div key={folder.id} className="edu-row">
         <span className="edu-symbol"><FolderOpen /></span>
-        <button className="edu-row-title edu-grow" onClick={() => setCrumbs([...crumbs, folder])}>{folder.name}</button>
+        <button type="button" className="edu-row-title edu-grow" onClick={() => setCrumbs([...crumbs, folder])}>
+          <strong>{folder.name}</strong>
+        </button>
         <FileMenu item={{ ...folder, kind: 'folders' }} select={setEdit} />
       </div>)}
       {content.data?.files.map(file => <FileRow key={file.id} item={file} url={download(`/materials/files/${file.id}/content`)}>
