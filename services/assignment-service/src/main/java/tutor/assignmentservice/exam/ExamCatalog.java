@@ -52,6 +52,16 @@ public class ExamCatalog {
         }, subject);
     }
 
+    @Transactional
+    public Map<String, Integer> ensureImportTopics(int subject, Collection<String> names) {
+        jdbc.batchUpdate("""
+                insert into topic(subject_id,name)
+                select ?,? where not exists (select 1 from topic where subject_id=? and lower(name)=lower(?))
+                on conflict (subject_id,name) do nothing
+                """, names.stream().map(value -> new Object[]{subject, name(value), subject, name(value)}).toList());
+        return activeTopicIds(subject);
+    }
+
     public Page<Topic> topics(Integer subject, String search, Boolean active, Integer limit, String cursor) {
         String text = search == null ? "" : search.strip();
         String filter = List.of(String.valueOf(subject),text,String.valueOf(active)).toString();

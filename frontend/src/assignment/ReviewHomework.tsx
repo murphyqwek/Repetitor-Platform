@@ -97,12 +97,11 @@ function ReviewForm({ initial }: { initial: Review }) {
   const invalidGrade = changes.some(({ item, manualScore }) => manualScore !== null &&
     (!Number.isInteger(manualScore) || manualScore < 0 || manualScore > item.maxScore));
 
-  return <div className="edu-form-stack">
+  return <div className="edu-form-stack edu-review">
     <div className="edu-section-bar"><h2>{review.title}</h2><span className="edu-muted">{statusNames[review.status]}</span></div>
     <p>{review.student.displayName || 'Ученик'} · Сдано {homeworkDate(review.submittedAt)}</p>
-    <p>Автоматическая проверка: {review.automaticScore} баллов.
-      {review.finalScore != null ? ` Итог: ${review.finalScore} из ${review.maxScore} баллов.`
-        : ` Сохранено: ${review.draftScore} из ${review.maxScore} баллов.`}</p>
+    {review.finalScore != null && <p>Итог: {review.finalScore} из {review.maxScore} баллов.</p>}
+    {review.finalScore == null && review.draftScore > 0 && <p>Сохранено: {review.draftScore} из {review.maxScore} баллов.</p>}
     {convertedScore(review) && <p>{convertedScore(review)}</p>}
     {review.status === 'SUBMITTED' && <Actions><button type="button" className="edu-primary" disabled={action.busy}
       onClick={() => void action.run(async () => apply(await assignment<Review>(path + '/review/start', 'POST')))}>
@@ -110,19 +109,21 @@ function ReviewForm({ initial }: { initial: Review }) {
     </button></Actions>}
     {review.items.map(item => {
       const mark = marks[item.id] ?? savedMark(item);
-      return <article className="edu-panel edu-form-stack" key={item.id}>
-        <h3>Задача {item.position} · Баллы: {item.maxScore}</h3>
+      return <article className="edu-panel edu-form-stack edu-review-task" key={item.id} aria-label={`Задача ${item.position}`}>
+        <h3>Задача {item.position} · до {item.maxScore} баллов</h3>
         <TaskText text={item.statement} images={item.images} />
         <p>Ответ ученика: {formatAnswer(item, item.answer.body) || (item.attachments.length ? 'в приложенных файлах' : '—')}</p>
         <SolutionFiles files={item.attachments} />
         <Solution item={item} />
         {item.result?.automaticScore != null && <p>Автоматический балл: {item.result.automaticScore} из {item.maxScore}.</p>}
-        {editable ? <fieldset className="edu-form-stack" disabled={action.busy}>
-          <legend>Оценка задачи {item.position}</legend>
-          <Field label={`Баллы за задачу ${item.position}`}><input type="number" min={0} max={item.maxScore} step={1}
-            value={mark.manualScore} placeholder={item.result?.automaticScore?.toString()}
-            onChange={event => update(item, { manualScore: event.target.value })} /></Field>
-          <Field label={`Комментарий к задаче ${item.position}`}><textarea rows={2} maxLength={4000} value={mark.comment}
+        {editable ? <fieldset className="edu-review-grade" disabled={action.busy}>
+          <legend>Оценка:</legend>
+          <Field label="Баллы"><input type="text" inputMode="numeric" value={mark.manualScore}
+            onChange={event => {
+              const score = event.target.value;
+              if (/^\d*$/.test(score)) update(item, { manualScore: score });
+            }} /></Field>
+          <Field label="Комментарий"><textarea rows={1} maxLength={4000} value={mark.comment}
             onChange={event => update(item, { comment: event.target.value })} /></Field>
         </fieldset> : <>
           {item.result?.effectiveScore != null && <p>Оценка: {item.result.effectiveScore} из {item.maxScore}.</p>}
@@ -130,7 +131,7 @@ function ReviewForm({ initial }: { initial: Review }) {
         </>}
       </article>;
     })}
-    {editable ? <Field label="Общий комментарий ученику"><textarea rows={3} maxLength={4000} value={comment} disabled={action.busy}
+    {editable ? <Field label="Общий комментарий ученику"><textarea rows={1} maxLength={4000} value={comment} disabled={action.busy}
       onChange={event => { setComment(event.target.value); setNotice(''); }} /></Field>
       : review.teacherComment && <p>Комментарий ученику: {review.teacherComment}</p>}
     {draft && !everyManualGraded && <p className="edu-muted">Оцените все задачи с ручной проверкой. За пропущенную задачу укажите 0.</p>}

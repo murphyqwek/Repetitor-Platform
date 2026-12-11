@@ -21,6 +21,7 @@ export type ChatHistory = { messages: ChatMessage[]; nextCursor: string | null; 
 export type Conflict = { subjectType: string; startsAt: string; endsAt: string };
 
 const rest = '/education-api/data';
+export const lessonDurationMessage = 'Занятие должно длиться от 5 до 300 минут.';
 
 export class EducationError extends Error {
   constructor(message: string, readonly status: number, readonly code?: string, readonly conflicts: Conflict[] = []) { super(message); }
@@ -84,6 +85,7 @@ export async function request<T>(path: string, method = 'GET', value?: unknown, 
       INCOMPLETE_EXAM: 'Заполните все позиции структуры экзамена.',
       INVALID_EXAM_SCALE: 'Выберите шкалу для этой версии структуры экзамена.',
       INVALID_EXAM_DURATION: 'Длительность экзамена должна быть от 1 до 1440 минут.',
+      INVALID_LESSON_TIME: lessonDurationMessage,
     };
     throw new EducationError(translations[body.code] || (result.status === 404 ? 'Данные больше недоступны.'
       : result.status === 403 ? 'У вас нет доступа к этому действию.' : body.detail || body.error || 'Не удалось выполнить запрос.'),

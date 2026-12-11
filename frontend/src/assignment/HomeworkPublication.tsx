@@ -1,12 +1,13 @@
 'use client';
 
 import { useRef, useState, type FormEvent } from 'react';
-import { type Course, type Student, useAction, useCursorPage } from '../education/client';
+import { type Course, type Page, request, type Student, useAction, useCursorPage } from '../education/client';
 import { Actions, CursorButtons, Feedback, Field, Loading } from '../education/controls';
 import { assignment, formString, type Structure, type StructureScale, useAssignment } from './client';
 import type { Draft } from './Homework';
 
 type Choice = { id: string; label: string };
+type CourseChoice = Choice & { students?: Choice[] };
 type Recipient = { studentId: string; displayName: string };
 type Preview = {
   recipientCount: number; eligibleCount: number; blockedStudents: Recipient[]; alreadyAssignedStudents: Recipient[];
@@ -15,13 +16,13 @@ type Preview = {
 type Receipt = { id: string; recipientCount: number };
 
 export function HomeworkPublication({ draft, published }: { draft: Draft; published: (receipt: Receipt) => void }) {
-  const [courses, setCourses] = useState<Choice[]>([]);
-  const [students, setStudents] = useState<Choice[]>([]);
+  const [courses, setCourses] = useState<CourseChoice[]>([]);
   const [roster, setRoster] = useState<Course>();
   const [preview, setPreview] = useState<Preview>();
   const [skipBlocked, setSkipBlocked] = useState(false);
   const [skipAssigned, setSkipAssigned] = useState(false);
-  const [mode, setMode] = useState(draft.examStructureVersionId ? 'EXAM' : 'HOMEWORK');
+  const [mode, setMode] = useState(draft.examStructureVersionId || draft.durationMinutes ? 'EXAM' : 'HOMEWORK');
+  const [date, setDate] = useState('');
   const [scale, setScale] = useState('');
   const structurePath = draft.examDefinitionId && draft.examStructureVersionId
     ? `/exams/${draft.examDefinitionId}/structures/${draft.examStructureVersionId}` : null;
@@ -29,32 +30,69 @@ export function HomeworkPublication({ draft, published }: { draft: Draft; publis
   const scales = useAssignment<StructureScale[]>(structurePath ? structurePath + '/scales' : null);
   const courseList = useCursorPage<Course>('/courses?scope=OWNED');
   const rosterList = useCursorPage<Student>(roster ? `/courses/${roster.id}/students` : null);
-  const check = useAction();
+  const updateRoster = useAction();
   const publish = useAction();
   const keys = useRef(new Map<string, string>());
-  const selection = { courseIds: courses.map(row => row.id).sort(), studentIds: students.map(row => row.id).sort() };
-  const busy = check.busy || publish.busy;
+  const selection = {
+    courseIds: courses.filter(course => !course.students).map(course => course.id).sort(),
+    studentIds: [...new Set(courses.flatMap(course => course.students?.map(student => student.id) ?? []))].sort(),
+  };
+  const busy = publish.busy || updateRoster.busy;
   const selectedScale = scale || scales.data?.[0]?.id;
-  const canPublish = draft.publishable && (!structurePath || !!selectedScale) && preview && preview.eligibleCount > 0 &&
-    !preview.invalidCourseIds.length && !preview.ineligibleStudentIds.length &&
-    (!preview.blockedStudents.length || skipBlocked) && (!preview.alreadyAssignedStudents.length || skipAssigned);
+  const canPublish = draft.publishable && (!structurePath || !!selectedScale) &&
+    courses.length > 0 && selection.studentIds.length <= 500 && (!preview || (
+      preview.eligibleCount > 0 && !preview.invalidCourseIds.length && !preview.ineligibleStudentIds.length &&
+      (!preview.blockedStudents.length || skipBlocked) && (!preview.alreadyAssignedStudents.length || skipAssigned)));
   const path = '/assignment-templates/' + draft.id;
 
   function invalidate() { setPreview(undefined); setSkipBlocked(false); setSkipAssigned(false); }
-  function updateCourses(choice: Choice) { setCourses(toggle(courses, choice)); invalidate(); }
-  function updateStudents(choice: Choice) { setStudents(toggle(students, choice)); invalidate(); }
-  function checkSelection() {
+  function chooseCourse(course: Choice, checked: boolean) {
+    setCourses(current => [...current.filter(row => row.id !== course.id), ...(checked ? [course] : [])]);
     invalidate();
-    void check.run(async () => setPreview(await assignment<Preview>(path + '/publication-preview', 'POST', selection)));
+  }
+  function chooseStudent(course: Course, student: Student, checked: boolean) {
+    const choice = courses.find(row => row.id === course.id);
+    if (checked) {
+      const selected = { id: student.studentId, label: student.displayName };
+      setCourses(current => [...current.filter(row => row.id !== course.id),
+        { id: course.id, label: course.title, students: [...(choice?.students ?? []), selected] }]);
+      invalidate();
+      return;
+    }
+
+    void updateRoster.run(async () => {
+      // Remove the recipient from every selected course, including courses with overlapping enrolments.
+      const updated = await Promise.all(courses.map(async row => {
+        const members = row.students ?? (row.id === course.id && rosterList.data && !rosterList.previous && !rosterList.next
+          ? rosterList.data.items.map(member => ({ id: member.studentId, label: member.displayName })) : await courseMembers(row.id));
+        if (row.id !== course.id && !members.some(member => member.id === student.studentId)) return row;
+        const students = members.filter(member => member.id !== student.studentId);
+        return { ...row, students };
+      }));
+      setCourses(updated.filter(row => row.students?.length !== 0));
+      invalidate();
+    });
   }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canPublish || busy) return;
     const form = new FormData(event.currentTarget);
-    const dueAt = new Date(formString(form, 'dueAt'));
+    const [day, month, year] = date.split('.');
+    const time = formString(form, 'dueTime');
+    const dueAt = new Date(`${year}-${month}-${day}T${time}`);
     const duration = formString(form, 'duration');
     void publish.run(async () => {
-      if (!Number.isFinite(dueAt.getTime())) throw new Error('Укажите срок сдачи.');
+      if (!Number.isFinite(dueAt.getTime()) || dueAt.getFullYear() !== Number(year) ||
+        dueAt.getMonth() + 1 !== Number(month) || dueAt.getDate() !== Number(day) ||
+        `${String(dueAt.getHours()).padStart(2, '0')}:${String(dueAt.getMinutes()).padStart(2, '0')}` !== time) {
+        throw new Error('Укажите корректные дату и время сдачи.');
+      }
+      if (dueAt.getTime() <= Date.now()) throw new Error('Укажите срок сдачи в будущем.');
+      const current = await assignment<Preview>(path + '/publication-preview', 'POST', selection);
+      setPreview(current);
+      if (current.invalidCourseIds.length || current.ineligibleStudentIds.length ||
+        (current.blockedStudents.length && !skipBlocked) || (current.alreadyAssignedStudents.length && !skipAssigned)) return;
+      if (!current.eligibleCount) throw new Error('Выберите хотя бы одного доступного ученика.');
       const body = {
         ...selection, title: formString(form, 'title'), comment: formString(form, 'comment') || null,
         expectedRevision: draft.revision, mode, dueAt: dueAt.toISOString(),
@@ -68,11 +106,20 @@ export function HomeworkPublication({ draft, published }: { draft: Draft; publis
     });
   }
 
+  const rosterChoice = roster && courses.find(course => course.id === roster.id);
   return <form className="edu-form-stack" onSubmit={submit}>
-    <h2>{structurePath ? 'Выдать экзаменационный вариант' : 'Выдать домашку'}</h2>
+    <h2>{structurePath || draft.durationMinutes ? 'Выдать экзамен' : 'Выдать домашку'}</h2>
     <div className="edu-fields-grid">
       <Field label="Название"><input name="title" defaultValue={draft.title} maxLength={255} required /></Field>
-      <Field label="Срок сдачи по местному времени"><input name="dueAt" type="datetime-local" required /></Field>
+      <div className="edu-fields-grid">
+        <Field label="Дата сдачи"><input name="dueDate" inputMode="numeric" placeholder="ДД.ММ.ГГГГ"
+          pattern="[0-9]{2}[.][0-9]{2}[.][0-9]{4}" maxLength={10} value={date}
+          onChange={event => {
+            const digits = event.target.value.replace(/\D/g, '').slice(0, 8);
+            setDate([digits.slice(0, 2), digits.slice(2, 4), digits.slice(4)].filter(Boolean).join('.'));
+          }} required /></Field>
+        <Field label="Время сдачи (местное)"><input name="dueTime" type="time" required /></Field>
+      </div>
     </div>
     {structurePath && <>
       <div className="edu-fields-grid">
@@ -86,26 +133,31 @@ export function HomeworkPublication({ draft, published }: { draft: Draft; publis
         {mode === 'EXAM' && <Field label="Длительность попытки, мин."><input name="duration" type="number" min={1} max={1440}
           placeholder={structure.data?.durationMinutes?.toString()} /></Field>}
       </div>
-      {mode === 'EXAM' && <p className="edu-muted">Таймер начнётся после старта. Общий дедлайн может сократить время попытки.</p>}
       {scales.data?.length === 0 && <p className="edu-muted">Для этой версии структуры пока нет шкалы. Её можно добавить в каталоге экзаменов.</p>}
       <Feedback message={structure.error || scales.error} />
     </>}
+    {draft.durationMinutes && <Field label="Длительность экзамена, мин."><input name="duration" type="number" min={1} max={1440}
+      defaultValue={draft.durationMinutes} required /></Field>}
+    {mode === 'EXAM' && <p className="edu-muted">Таймер начнётся после старта. Общий дедлайн может сократить время попытки.</p>}
     <Field label="Комментарий ученикам"><textarea name="comment" rows={2} maxLength={4000} /></Field>
     <fieldset className="edu-form-stack" disabled={busy}>
       <legend>Получатели</legend>
       <p className="edu-muted">Выберите целые курсы или откройте список учеников курса для индивидуальной выдачи.</p>
       <div className="edu-inline">{courses.map(course => <button key={course.id} type="button" className="edu-button"
-        onClick={() => updateCourses(course)} aria-label={`Убрать курс «${course.label}»`}>{course.label} ×</button>)}
-      {students.map(student => <button key={student.id} type="button" className="edu-button"
-        onClick={() => updateStudents(student)} aria-label={`Убрать ученика «${student.label}»`}>{student.label} ×</button>)}</div>
-      <Feedback message={courseList.error || rosterList.error} />
+        onClick={() => chooseCourse(course, false)} aria-label={`Убрать курс «${course.label}»`}>
+        {course.label}{course.students && ` · ${course.students.length}`} ×</button>)}</div>
+      <Feedback message={courseList.error || rosterList.error || updateRoster.error} />
+      {selection.studentIds.length > 500 && <Feedback message="Можно выдать домашку максимум 500 ученикам." />}
       {courseList.loading && <Loading />}
       {courseList.data?.items.length === 0 && <p className="edu-muted">У вас пока нет курсов.</p>}
       {courseList.data?.items.map(course => {
-        const checked = courses.some(row => row.id === course.id);
+        const choice = courses.find(row => row.id === course.id);
+        const checked = !!choice && !choice.students;
         return <div key={course.id} className="edu-row">
-          <label className="edu-inline edu-grow"><input type="checkbox" checked={checked} disabled={!checked && courses.length >= 20}
-            onChange={() => updateCourses({ id: course.id, label: course.title })} />{course.title}</label>
+          <label className="edu-inline edu-grow"><input type="checkbox" checked={checked}
+            ref={input => { if (input) input.indeterminate = !!choice?.students; }}
+            disabled={!checked && selection.courseIds.length >= 20}
+            onChange={event => chooseCourse({ id: course.id, label: course.title }, event.target.checked)} />{course.title}</label>
           <button type="button" className="edu-button" aria-pressed={roster?.id === course.id}
             aria-label={`Ученики курса «${course.title}»`} onClick={() => setRoster(roster?.id === course.id ? undefined : course)}>Ученики</button>
         </div>;
@@ -113,19 +165,17 @@ export function HomeworkPublication({ draft, published }: { draft: Draft; publis
       <CursorButtons previous={courseList.previous} next={courseList.next} loading={courseList.loading} />
       {roster && <div>
         <h3>Ученики курса «{roster.title}»</h3>
-        {rosterList.loading && <Loading />}
+        {(rosterList.loading || updateRoster.busy) && <Loading />}
         {rosterList.data?.items.length === 0 && <p className="edu-muted">В курсе пока нет учеников.</p>}
         <div className="edu-choice-list">{rosterList.data?.items.map(student => {
-          const checked = students.some(row => row.id === student.studentId);
+          const checked = !!rosterChoice && (!rosterChoice.students || rosterChoice.students.some(row => row.id === student.studentId));
           return <label key={student.studentId}><input type="checkbox" checked={checked}
-            disabled={!checked && (student.blocked || students.length >= 500)}
-            onChange={() => updateStudents({ id: student.studentId, label: student.displayName })} />
+            disabled={!checked && (student.blocked || (selection.studentIds.length >= 500 && !selection.studentIds.includes(student.studentId)))}
+            onChange={event => chooseStudent(roster, student, event.target.checked)} />
             {student.displayName}{student.blocked && ' · аккаунт заблокирован'}</label>;
         })}</div>
         <CursorButtons previous={rosterList.previous} next={rosterList.next} loading={rosterList.loading} />
       </div>}
-      <button type="button" className="edu-button" disabled={!courses.length && !students.length}
-        onClick={checkSelection}>Проверить получателей</button>
     </fieldset>
     {preview && <div className="edu-form-stack">
       <p role="status">Найдено получателей: {preview.recipientCount}. Можно выдать: {preview.eligibleCount}.</p>
@@ -140,13 +190,20 @@ export function HomeworkPublication({ draft, published }: { draft: Draft; publis
         Пропустить тех, кому уже выдана эта домашка: {preview.alreadyAssignedStudents.map(row => row.displayName).join(', ')}
       </label>}
     </div>}
-    <Feedback message={publish.error || check.error} />
+    <Feedback message={publish.error} />
     <Actions><button type="submit" className="edu-primary" disabled={busy || !canPublish}>
       {publish.busy ? 'Выдаём…' : 'Опубликовать'}
     </button></Actions>
   </form>;
 }
 
-function toggle(rows: Choice[], choice: Choice) {
-  return rows.some(row => row.id === choice.id) ? rows.filter(row => row.id !== choice.id) : [...rows, choice];
+async function courseMembers(id: string) {
+  const students: Choice[] = [];
+  let cursor: string | null = null;
+  do {
+    const page: Page<Student> = await request(`/courses/${id}/students?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
+    students.push(...page.items.map(member => ({ id: member.studentId, label: member.displayName })));
+    cursor = page.nextCursor;
+  } while (cursor);
+  return students;
 }

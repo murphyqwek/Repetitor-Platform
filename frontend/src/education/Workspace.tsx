@@ -97,7 +97,7 @@ function PageHeading({ title, children }: { title: string; children?: React.Reac
 function Courses({ user, open }: { user: Profile; open: (id: string) => void }) {
   const scopes: { id: Scope; title: string }[] = [];
   if (user.roles.includes('ADMIN')) scopes.push({ id: 'ALL', title: 'Все курсы' });
-  if (user.roles.includes('TEACHER')) scopes.push({ id: 'OWNED', title: 'Мои курсы' });
+  if (user.roles.includes('TEACHER') || user.roles.includes('ADMIN')) scopes.push({ id: 'OWNED', title: 'Мои курсы' });
   if (user.roles.includes('STUDENT')) scopes.push({ id: 'ENROLLED', title: 'Мои занятия' });
   const [scope, setScope] = useState(scopes[0].id);
   const [ownerId, setOwnerId] = useState('');
@@ -146,7 +146,7 @@ function Courses({ user, open }: { user: Profile; open: (id: string) => void }) 
 
 function CourseForm({ user, course, saved, close }: { user: Profile; course?: Course; saved: (id: string) => void; close: () => void }) {
   const action = useAction();
-  const chooseTeacher = !course && user.roles.includes('ADMIN') && !user.roles.includes('TEACHER');
+  const chooseTeacher = !course && user.roles.includes('ADMIN');
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -162,7 +162,7 @@ function CourseForm({ user, course, saved, close }: { user: Profile; course?: Co
   }
   return <Modal title={course ? 'Название курса' : 'Новый курс'} close={close}><form onSubmit={submit}>
     <Field label="Название"><input name="title" defaultValue={course?.title} placeholder="Например, Математика · 9 класс" required maxLength={200} autoFocus /></Field>
-    {chooseTeacher && <Field label="ID преподавателя"><input name="teacherId" required /></Field>}
+    {chooseTeacher && <Field label="ID другого преподавателя"><input name="teacherId" placeholder="По умолчанию курс ваш" /></Field>}
     <Feedback message={action.error} />
     <Actions><button className="edu-button" type="button" onClick={close}>Отмена</button>
       <button className="edu-primary" disabled={action.busy}>{course ? 'Сохранить' : 'Создать курс'}</button></Actions>

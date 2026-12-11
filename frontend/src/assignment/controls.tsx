@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from 'react';
 import { CursorButtons, Feedback, Field, Loading } from '../education/controls';
 import { useCursorPage } from '../education/client';
-import { assignmentPath, type Exam, type ExamType, type Structure, type Subject, type Topic, useAssignment, withQuery } from './client';
+import { assignmentPath, type Subject, type Topic, withQuery } from './client';
 
 export function CursorList<T>({ path, empty, children }: { path: string; empty: string; children: (items: T[]) => ReactNode }) {
   const data = useCursorPage<T>(assignmentPath(path));
@@ -42,34 +42,4 @@ function TopicOptions({ path, name, setName, selected, maximum, change }: {
         onChange={() => change(checked ? selected.filter(item => item.id !== topic.id) : [...selected, topic])} />{topic.name}</label>;
     })}</div>}</CursorList>
   </>;
-}
-
-export function ExamPicker({ subjectId, examId, choose }: { subjectId?: number; examId: string; choose: (value: string) => void }) {
-  const types = useAssignment<ExamType[]>(withQuery('/exam-types', { subjectId }));
-  const [type, setType] = useState('');
-  const [year, setYear] = useState('');
-  const path = withQuery('/exams', { examTypeId: type, year });
-  return <>
-    <div className="edu-fields-grid">
-      <Field label="Тип экзамена"><select value={type} onChange={event => setType(event.target.value)}>
-        <option value="">Все типы</option>{types.data?.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-      </select></Field>
-      <Field label="Год экзамена"><input type="number" min={1} max={32767} value={year} onChange={event => setYear(event.target.value)} /></Field>
-    </div>
-    <Feedback message={types.error} />
-    <CursorList<Exam> key={path} path={path} empty="Экзамены не найдены.">{items => <div className="edu-choice-list">
-      {items.filter(exam => !subjectId || types.data?.some(item => item.id === exam.examTypeId)).map(exam => (
-        <button type="button" className="edu-button" aria-pressed={examId === exam.id} key={exam.id} onClick={() => choose(exam.id)}>
-          {types.data?.find(item => item.id === exam.examTypeId)?.name || 'Экзамен'} · {exam.year}
-        </button>
-      ))}
-    </div>}</CursorList>
-  </>;
-}
-
-export function StructurePicker({ examId, selected, choose }: { examId: string; selected?: string; choose: (item: Structure) => void }) {
-  return <CursorList<Structure> key={examId} path={`/exams/${examId}/structures`} empty="Структур пока нет.">{items => <div className="edu-choice-list">
-    {items.map(item => <button type="button" className="edu-button" aria-pressed={selected === item.id} key={item.id}
-      onClick={() => choose(item)}>Версия {item.version} · {item.positions.length} заданий · {item.maxScore} баллов</button>)}
-  </div>}</CursorList>;
 }

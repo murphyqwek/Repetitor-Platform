@@ -35,7 +35,7 @@ public class TaskController {
     }
 
     @PostMapping
-    @PreAuthorize("hasRole('TEACHER')")
+    @PreAuthorize("hasAnyRole('TEACHER','ADMIN')")
     public ResponseEntity<Receipt> create(@Valid @RequestBody Write input) {
         return created(bank.create(input, CurrentUser.get()));
     }
@@ -62,7 +62,7 @@ public class TaskController {
     }
 
     @PostMapping("/{id}/copy")
-    @PreAuthorize("hasRole('TEACHER')")
+    @PreAuthorize("hasAnyRole('TEACHER','ADMIN')")
     public ResponseEntity<Receipt> copy(@PathVariable UUID id, @Valid @RequestBody Copy input) {
         return created(bank.copy(id, input, CurrentUser.get()));
     }

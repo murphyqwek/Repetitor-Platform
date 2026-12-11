@@ -30,7 +30,6 @@ public class HomeworkController {
     }
 
     @PostMapping("/assignment-templates")
-    @PreAuthorize("hasRole('TEACHER')")
     public ResponseEntity<Draft> create(@Valid @RequestBody DraftInput input) {
         var draft = homework.create(CurrentUser.get(), input);
         return created("/assignment-templates/", draft.id(), draft);
@@ -53,20 +52,17 @@ public class HomeworkController {
     }
 
     @PostMapping("/assignment-templates/{id}/copy")
-    @PreAuthorize("hasRole('TEACHER')")
     public ResponseEntity<Draft> copy(@PathVariable UUID id, @Valid @RequestBody CopyInput input) {
         var draft = homework.copy(id, CurrentUser.get(), input);
         return created("/assignment-templates/", draft.id(), draft);
     }
 
     @PostMapping("/assignment-templates/{id}/publication-preview")
-    @PreAuthorize("hasRole('TEACHER')")
     public ResponseEntity<Preview> preview(@PathVariable UUID id, @Valid @RequestBody Selection input) {
         return read(homework.preview(id, CurrentUser.get(), input));
     }
 
     @PostMapping("/assignment-templates/{id}/publish")
-    @PreAuthorize("hasRole('TEACHER')")
     public ResponseEntity<Receipt> publish(@PathVariable UUID id, @Valid @RequestBody PublishInput input,
                                            @RequestHeader(value = "Idempotency-Key", required = false) String key) {
         var receipt = homework.publish(id, CurrentUser.get(), key, input);

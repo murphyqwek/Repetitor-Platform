@@ -334,9 +334,8 @@ class LessonRooms {
         return new View(scheduled ? null : room.id(), context.teacherId(), context.courseTitle(), active ? context.meetingUrl() : null,
                 context.startsAt(), context.endsAt(), scheduled ? "SCHEDULED" : active ? "ACTIVE" : "COMPLETED",
                 scheduled && canStart(context, now), active && staff, active && media.configured(), active && staff,
-                active && !staff, hands.containsKey(context.actorId().toString()), staff
-                        ? hands.entrySet().stream().map(hand -> new RaisedHand(hand.getKey(), hand.getValue())).toList()
-                        : List.of());
+                active && !staff, hands.containsKey(context.actorId().toString()),
+                hands.entrySet().stream().map(hand -> new RaisedHand(hand.getKey(), hand.getValue())).toList());
     }
 
     private static boolean canStart(LessonAccess.Context context, Instant now) {

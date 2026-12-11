@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Actions, Feedback, Field, Loading, Modal } from '../education/controls';
 import { bytes, describe, EducationError, useAction } from '../education/client';
 import { assignment, assignmentLink, useAssignment } from './client';
-import { convertedScore, formatAnswer, homeworkDate, statusNames, type Answer, type Attachment, type Body, type StudentWork, type WorkItem } from './submissionClient';
+import { convertedScore, formatAnswer, homeworkDate, studentStatusNames, type Answer, type Attachment, type Body, type StudentWork, type WorkItem } from './submissionClient';
 import { TaskText } from './TaskEditor';
 
 export function StudentHomework({ id }: { id: string }) {
@@ -146,7 +146,7 @@ function StudentWorkForm({ initial }: { initial: StudentWork }) {
   }
 
   return <div className="edu-form-stack">
-    <div className="edu-section-bar"><h2>{work.title}</h2><span className="edu-muted">{statusNames[work.status]}</span></div>
+    <div className="edu-section-bar"><h2>{work.title}</h2><span className="edu-muted">{studentStatusNames[work.status]}</span></div>
     <p>{work.teacher.displayName} · Срок до {homeworkDate(work.dueAt)}</p>
     {exam && <p>Пробный экзамен · {work.durationMinutes} мин. с начала попытки</p>}
     {exam && work.canStart && work.serverTime && (Date.parse(work.dueAt) - Date.parse(work.serverTime)) / 60000 < (work.durationMinutes ?? 0)

@@ -107,7 +107,7 @@ class LessonRoomsTest {
     }
 
     @Test
-    void studentsCanReadAndRaiseTheirOwnHandButCannotSaveTheBoard() {
+    void raisedHandsAreVisibleToLessonParticipantsAndBoardEditingRemainsRestricted() {
         var fixture = new Fixture(access);
         var ref = fixture.lesson();
         var id = rooms.start(ref, TOKEN).id();
@@ -115,13 +115,18 @@ class LessonRoomsTest {
         var studentId = UUID.randomUUID();
         when(access.require(ref, studentToken)).thenReturn(new LessonAccess.Context(studentId, "Ученик", false, false,
                 fixture.teacher, "Курс", null, fixture.start, fixture.end));
+        String classmateToken = "Bearer classmate";
+        when(access.require(ref, classmateToken)).thenReturn(new LessonAccess.Context(UUID.randomUUID(), "Одноклассник", false, false,
+                fixture.teacher, "Курс", null, fixture.start, fixture.end));
 
         assertThat(rooms.resolve(ref, studentToken).canEditBoard()).isFalse();
         assertThat(rooms.board(id, studentToken, null).revision()).isZero();
         assertThatThrownBy(() -> rooms.saveBoard(id, studentToken, boardRequest("{\"revision\":0,\"elements\":[]}")))
                 .isInstanceOf(ResponseStatusException.class).hasMessageContaining("403");
         assertThat(rooms.setHand(id, studentToken, true).handRaised()).isTrue();
-        assertThat(rooms.resolve(ref, studentToken).raisedHands()).isEmpty();
+        assertThat(rooms.resolve(ref, classmateToken).raisedHands())
+                .containsExactly(new LessonRooms.RaisedHand(studentId.toString(), "Ученик"));
+        assertThat(rooms.resolve(ref, classmateToken).handRaised()).isFalse();
         assertThat(rooms.resolve(ref, TOKEN).raisedHands())
                 .containsExactly(new LessonRooms.RaisedHand(studentId.toString(), "Ученик"));
         assertThatThrownBy(() -> rooms.setHand(id, TOKEN, true))

@@ -2,17 +2,11 @@ import { request, useResource } from '../education/client';
 
 export type CheckMode = 'AUTOMATIC' | 'MANUAL';
 export type Subject = { id: number; name: string };
-export type ExamType = Subject & { code: string; subjectId: number };
+export const MATH_SUBJECT_ID = 1;
 export type Topic = Subject & { subjectId: number; isActive: boolean };
 export type Position = { id: string; position: number; maxScore: number; checkMode: CheckMode; topics: Subject[] };
 export type Structure = { id: string; version: number; durationMinutes: number; maxScore: number; positions: Position[] };
-export type Exam = { id: string; examTypeId: number; year: number; currentStructureVersionId: string };
-export type ExamDetail = Exam & { structure: Structure };
-export type Scale = { id: string; name: string; currentVersionId: string };
 export type StructureScale = { id: string; name: string; version: number };
-export type ScaleValue = { primaryScore: number; testScore?: number | null; schoolMark?: number | null };
-export type ScaleVersion = { id: string; version: number; structureVersionId: string; values: ScaleValue[] };
-export type ScaleDetail = Scale & { version: ScaleVersion };
 export const answerNames = {
   TEXT: 'Текст', NUMBER: 'Число', SINGLE_CHOICE: 'Один вариант', MULTIPLE_CHOICE: 'Несколько вариантов',
   MATCHING: 'Соответствия', FILES: 'Ручная проверка',

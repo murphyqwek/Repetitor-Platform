@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { CalendarDays, ChevronLeft, ChevronRight, Plus, Repeat2 } from 'lucide-react';
 import { Actions, CursorButtons, Empty, Feedback, Field, Loading, Modal } from './controls';
 import { type Calendar, type Course, type Lesson, type Series, type Conflict, EducationError,
-  clock, dayOf, describe, displayDay, monthName, request, useAction, useCursorPage, useResource } from './client';
+  clock, dayOf, describe, displayDay, lessonDurationMessage, monthName, request, useAction, useCursorPage, useResource } from './client';
 
 const week = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 type Plan = { kind: 'lesson' | 'series'; date?: string; lesson?: Lesson } | { kind: 'cancel'; lesson: Lesson } | { kind: 'stop'; series: Series };
@@ -147,9 +147,11 @@ function ScheduleForm({ coursePath, plan, selected, close, saved }: {
     } else if (plan.kind === 'cancel') {
       void run({ path: `${lessonPath}/cancel`, method: 'POST', body: { reason: value('reason') || null } });
     } else {
-      const startsAt = `${value('start')}:00+03:00`;
-      const endsAt = `${value('end')}:00+03:00`;
-      if (Date.parse(endsAt) <= Date.parse(startsAt)) { setError('Окончание должно быть позже начала.'); return; }
+      const startsAt = `${value('start')}+03:00`;
+      const endsAt = `${value('end')}+03:00`;
+      const duration = (Date.parse(endsAt) - Date.parse(startsAt)) / 60_000;
+      if (duration <= 0) { setError('Окончание должно быть позже начала.'); return; }
+      if (!Number.isFinite(duration) || duration < 5 || duration > 300) { setError(lessonDurationMessage); return; }
       void run({ path: lesson && !once ? `${lessonPath}/reschedule` : lessonPath, method: once ? 'PATCH' : 'POST',
         body: { startsAt, endsAt, ...(lesson && { reason: value('reason') || null }) } });
     }
@@ -160,7 +162,7 @@ function ScheduleForm({ coursePath, plan, selected, close, saved }: {
   const start = lesson ? `${dayOf(lesson.startsAt)}T${clock(lesson.startsAt)}` : `${selected}T16:00`;
   const end = lesson ? `${dayOf(lesson.endsAt)}T${clock(lesson.endsAt)}` : `${selected}T17:00`;
   return <Modal title={title} close={close}><form onSubmit={submit}>
-    {plan.kind === 'lesson' && <div className="edu-field-grid">
+    {plan.kind === 'lesson' && <div className="edu-field-grid" onChange={() => { setError(''); setPending(undefined); }}>
       <Field label="Начало, МСК"><input type="datetime-local" name="start" defaultValue={start} required /></Field>
       <Field label="Окончание, МСК"><input type="datetime-local" name="end" defaultValue={end} required /></Field>
     </div>}

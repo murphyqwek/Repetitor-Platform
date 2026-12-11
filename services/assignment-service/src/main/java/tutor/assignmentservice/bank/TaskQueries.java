@@ -46,9 +46,6 @@ public class TaskQueries {
         Scope scope = filter.scope() == null ? Scope.AVAILABLE : filter.scope();
         if (!admin && (filter.teacherId() != null || scope == Scope.ALL || (scope == Scope.OWNED && !teacher)))
             throw new AccessDeniedException("Scope is unavailable");
-        if (scope == Scope.OWNED && !teacher && filter.teacherId() == null)
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "OWNED requires teacherId for administrators");
-
         String search = filter.search() == null ? null : filter.search().strip();
         if (search != null && search.indexOf(0) >= 0)
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "Invalid search");

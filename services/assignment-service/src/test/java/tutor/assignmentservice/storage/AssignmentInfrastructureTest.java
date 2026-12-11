@@ -415,7 +415,7 @@ class AssignmentInfrastructureTest {
         var second = bankApi("POST", "/tasks", teacher, "TEACHER", numberTask(marker + " second"), 201);
         String task = "/tasks/" + first.path("id").asString();
         String previous = first.path("versionId").asString();
-        bankApi("POST", "/tasks", teacher, "ADMIN", numberTask(marker), 403);
+        bankApi("POST", "/tasks", colleague, "ADMIN", numberTask(marker), 201);
         bankApi("GET", task, colleague, "TEACHER", null, 404);
         bankApi("GET", task, colleague, "STUDENT", null, 404);
 

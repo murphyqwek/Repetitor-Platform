@@ -431,9 +431,10 @@ class CourseHttpTest {
     }
 
     @Test
-    void adminTeacherCanCreateForSelfAndBlockedOwnerDoesNotBecomeAnInventedRestriction() throws Exception {
-        PEOPLE.put(ADMIN, new Person(ADMIN, List.of("ADMIN", "TEACHER"), false));
-        assertThat(create(ADMIN, Map.of("title", "Свой")).statusCode()).isEqualTo(201);
+    void adminCanCreateForSelfAndForBlockedTeacher() throws Exception {
+        var owned = create(ADMIN, Map.of("title", "Свой"));
+        assertThat(owned.statusCode()).isEqualTo(201);
+        assertThat(json(owned).path("teacherId").asString()).isEqualTo(ADMIN.toString());
         PEOPLE.put(OTHER, new Person(OTHER, List.of("TEACHER"), true));
         assertThat(create(ADMIN, Map.of("title", "Для владельца", "teacherId", OTHER)).statusCode()).isEqualTo(201);
         assertProblem(get(OTHER, "/api/v1/courses?scope=OWNED"), 403, "ACCOUNT_UNAVAILABLE");
@@ -441,7 +442,6 @@ class CourseHttpTest {
 
     @Test
     void invalidAdminTeacherAndDependencyFailureNeverWriteCourse() throws Exception {
-        assertProblem(create(ADMIN, Map.of("title", "Без владельца")), 422, "INVALID_REQUEST");
         assertProblem(create(ADMIN, Map.of("title", "Не преподаватель", "teacherId", STUDENT)), 422, "INVALID_TEACHER");
         assertProblem(create(ADMIN, Map.of("title", "Нет пользователя", "teacherId", UUID.randomUUID())), 404, "USER_NOT_FOUND");
         LOOKUP_STATUS.set(503);
@@ -512,7 +512,7 @@ class CourseHttpTest {
         assertThat(ids(json(get(ADMIN, "/api/v1/courses?scope=OWNED&teacherId=" + OTHER)))).containsExactly(other);
         assertThat(ids(json(get(ADMIN, "/api/v1/courses?scope=ALL")))).containsExactlyInAnyOrder(own, other);
         assertThat(ids(json(get(ADMIN, "/api/v1/courses?scope=ALL&teacherId=" + TEACHER)))).containsExactly(own);
-        assertProblem(get(ADMIN, "/api/v1/courses?scope=OWNED"), 400, "INVALID_REQUEST");
+        assertThat(ids(json(get(ADMIN, "/api/v1/courses?scope=OWNED")))).isEmpty();
         assertProblem(get(TEACHER, "/api/v1/courses?scope=ALL"), 403, "ACCESS_DENIED");
         assertProblem(get(TEACHER, "/api/v1/courses?scope=OWNED&teacherId=" + OTHER), 403, "ACCESS_DENIED");
         assertProblem(get(STUDENT, "/api/v1/courses?scope=OWNED"), 403, "ACCESS_DENIED");

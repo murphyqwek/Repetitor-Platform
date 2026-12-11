@@ -1,6 +1,6 @@
 'use client';
 
-import { ExternalLink, Eye, EyeOff, Mic, MicOff, MonitorUp, PhoneOff, SlidersHorizontal, Video, VideoOff, Volume2, Presentation } from 'lucide-react';
+import { ExternalLink, Hand, Mic, MicOff, MonitorUp, PhoneOff, SlidersHorizontal, Video, VideoOff, Volume2, Presentation } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Room, Track } from 'livekit-client';
 import { request, useAction } from '../education/client';
@@ -8,16 +8,17 @@ import { Feedback } from '../education/controls';
 import { LessonDevices, mediaError, type InputKind, type SelectedInputs } from './LessonDevices';
 
 type VideoGrant = { url: string; token: string };
-type TeacherCamera = { name: string; local: boolean; track: Track };
+export type RaisedHand = { studentId: string; displayName: string };
+type ParticipantView = { id: string; name: string; local: boolean; microphone: boolean; camera?: Track };
 type ScreenView = { id: string; name: string; track: Track };
 type CallView = {
-  teacherCamera?: TeacherCamera;
+  participants: ParticipantView[];
   screens: ScreenView[];
   audioTracks: { id: string; track: Track }[];
   microphone: boolean; camera: boolean; screen: boolean; audio: boolean;
 };
 
-function AttachedTrack({ track, local }: { track: Track; local?: boolean }) {
+function AttachedTrack({ track, local, label }: { track: Track; local?: boolean; label?: string }) {
   const element = useRef<HTMLMediaElement | null>(null);
   useEffect(() => {
     const target = element.current;
@@ -27,11 +28,35 @@ function AttachedTrack({ track, local }: { track: Track; local?: boolean }) {
   }, [track]);
   return track.kind === 'audio'
     ? <audio autoPlay ref={node => { element.current = node; }} />
-    : <video autoPlay playsInline muted={local} ref={node => { element.current = node; }} />;
+    : <video autoPlay playsInline muted={local} aria-label={label} ref={node => { element.current = node; }} />;
 }
 
-export function LessonCall({ path, teacherId, boardUrl, children }: {
-  path?: string; teacherId: string; boardUrl: string; children: ReactNode;
+function ParticipantLabel({ participant, handRaised }: { participant: ParticipantView; handRaised: boolean }) {
+  const Microphone = participant.microphone ? Mic : MicOff;
+  const microphoneLabel = participant.microphone ? 'Микрофон включён' : 'Микрофон выключен';
+  return <>
+    <span className="lesson-person-mic" data-muted={!participant.microphone || undefined} title={microphoneLabel}>
+      <Microphone role="img" aria-label={microphoneLabel} size={14} />
+    </span>
+    <span className="lesson-person-name" title={participant.name}>
+      {participant.name}{participant.local && participant.name !== 'Вы' && ' (вы)'}
+    </span>
+    {handRaised && <span className="lesson-person-hand" title="Рука поднята">
+      <Hand role="img" aria-label="Рука поднята" size={14} />
+    </span>}
+  </>;
+}
+
+export function RaisedHandsNotice({ hands }: { hands: RaisedHand[] }) {
+  return <div aria-live="polite">
+    {hands.length > 0 && <p className="lesson-raised-hands">
+      <Hand aria-hidden="true" /> Подняли руку — {hands.map(hand => hand.displayName).join(', ')}
+    </p>}
+  </div>;
+}
+
+export function LessonCall({ path, boardUrl, raisedHands = [], children }: {
+  path?: string; boardUrl: string; raisedHands?: RaisedHand[]; children: ReactNode;
 }) {
   const current = useRef<Room | null>(null);
   const connecting = useRef<AbortController | null>(null);
@@ -39,7 +64,6 @@ export function LessonCall({ path, teacherId, boardUrl, children }: {
   const [call, setCall] = useState<CallView>();
   const [boardOpen, setBoardOpen] = useState(!path);
   const [boardMounted, setBoardMounted] = useState(!path);
-  const [teacherCameraHidden, setTeacherCameraHidden] = useState(false);
   const [settings, setSettings] = useState(false);
   const [selected, setSelected] = useState<SelectedInputs>({});
   const [mediaBusy, setMediaBusy] = useState(false);
@@ -55,22 +79,24 @@ export function LessonCall({ path, teacherId, boardUrl, children }: {
   function update(room: Room) {
     if (room !== current.current || room.state !== 'connected') return;
     const participants = [room.localParticipant, ...room.remoteParticipants.values()];
+    const roster: ParticipantView[] = [];
     const screens: ScreenView[] = [];
     const audioTracks: CallView['audioTracks'] = [];
-    let teacherCamera: TeacherCamera | undefined;
     for (const participant of participants) {
       const local = participant === room.localParticipant;
-      const name = participant.name || (local ? 'Вы' : 'Участник');
+      const name = participant.name?.trim() || (local ? 'Вы' : 'Участник');
+      let camera: Track | undefined;
       for (const publication of participant.getTrackPublications()) {
         const { track, trackSid, source, isMuted } = publication;
         if (!track || isMuted) continue;
         if (source === 'screen_share') screens.push({ id: trackSid, name, track });
-        else if (source === 'camera' && participant.identity === teacherId) teacherCamera = { name, local, track };
+        else if (source === 'camera') camera = track;
         else if (!local && track.kind === 'audio') audioTracks.push({ id: trackSid, track });
       }
+      roster.push({ id: participant.identity, name, local, camera, microphone: participant.isMicrophoneEnabled });
     }
     setCall({
-      teacherCamera, screens, audioTracks,
+      participants: roster, screens, audioTracks,
       microphone: room.localParticipant.isMicrophoneEnabled,
       camera: room.localParticipant.isCameraEnabled,
       screen: room.localParticipant.isScreenShareEnabled,
@@ -99,7 +125,8 @@ export function LessonCall({ path, teacherId, boardUrl, children }: {
         const refresh = () => update(room);
         for (const event of [RoomEvent.ParticipantConnected, RoomEvent.ParticipantDisconnected, RoomEvent.TrackSubscribed,
           RoomEvent.TrackUnsubscribed, RoomEvent.TrackMuted, RoomEvent.TrackUnmuted, RoomEvent.LocalTrackPublished,
-          RoomEvent.LocalTrackUnpublished, RoomEvent.AudioPlaybackStatusChanged, RoomEvent.Reconnected]) room.on(event, refresh);
+          RoomEvent.LocalTrackUnpublished, RoomEvent.AudioPlaybackStatusChanged, RoomEvent.ParticipantNameChanged,
+          RoomEvent.Reconnected]) room.on(event, refresh);
         room.on(RoomEvent.Disconnected, () => {
           if (current.current !== room) return;
           current.current = null;
@@ -154,24 +181,41 @@ export function LessonCall({ path, teacherId, boardUrl, children }: {
   }
 
   const showScreens = Boolean(call?.screens.length);
-  const teacherCamera = call?.teacherCamera;
-  const teacherCameraLabel = teacherCameraHidden ? 'Показать камеру преподавателя' : 'Скрыть камеру преподавателя';
+  const raisedIds = new Set(raisedHands.map(hand => hand.studentId));
   const microphoneLabel = call?.microphone ? 'Выключить микрофон' : 'Включить микрофон';
   const cameraLabel = call?.camera ? 'Выключить камеру' : 'Включить камеру';
   const screenLabel = call?.screen ? 'Остановить показ экрана' : 'Показать экран';
 
   return <section className="lesson-call" aria-label="Комната занятия">
+    <RaisedHandsNotice hands={raisedHands.filter(hand => !call?.participants.some(participant => participant.id === hand.studentId))} />
+    {call && <div className="lesson-roster">
+      <strong role="status">Участников в звонке: {call.participants.length}</strong>
+      {boardOpen && <ul aria-label="Участники звонка" aria-live="polite">
+        {call.participants.map(participant => <li key={participant.id}>
+          <ParticipantLabel participant={participant} handRaised={raisedIds.has(participant.id)} />
+        </li>)}
+      </ul>}
+    </div>}
     <div className="lesson-stage">
       <div className="lesson-stage-video" data-sharing={showScreens || undefined} hidden={boardOpen} aria-label="Камеры и экраны">
+        {!call && path && <p className="lesson-call-empty">Вы ещё не подключились к звонку</p>}
         {call && showScreens && <div className="lesson-screen-grid">{call.screens.map(screen =>
           <figure className="lesson-screen" key={screen.id}>
             <AttachedTrack track={screen.track} local />
             <figcaption className="lesson-person-label">{screen.name} · демонстрация</figcaption>
           </figure>)}</div>}
-        {teacherCamera && !teacherCameraHidden && <figure className="lesson-teacher-camera" aria-label="Камера преподавателя">
-          <AttachedTrack track={teacherCamera.track} local={teacherCamera.local} />
-          <figcaption className="lesson-person-label">{teacherCamera.name}</figcaption>
-        </figure>}
+        {call && <ul className="lesson-people" aria-label="Участники звонка" aria-live="polite">
+          {call.participants.map(participant => <li key={participant.id} className="lesson-person">
+            {participant.camera
+              ? <AttachedTrack track={participant.camera} local={participant.local} label={`Камера: ${participant.name}`} />
+              : <span className="lesson-person-avatar" aria-hidden="true">
+                {participant.name.split(/\s+/).slice(0, 2).map(part => [...part][0]).join('').toLocaleUpperCase('ru-RU')}
+              </span>}
+            <div className="lesson-person-label">
+              <ParticipantLabel participant={participant} handRaised={raisedIds.has(participant.id)} />
+            </div>
+          </li>)}
+        </ul>}
       </div>
       {boardMounted && <div className="lesson-stage-board" hidden={!boardOpen}>{children}</div>}
       {call?.audioTracks.map(({ id, track }) => <AttachedTrack key={id} track={track} />)}
@@ -198,10 +242,6 @@ export function LessonCall({ path, teacherId, boardUrl, children }: {
         {call && <button type="button" className="lesson-tool" aria-pressed={call.screen}
           disabled={mediaBusy} onClick={() => void toggle('screen')}>
           <MonitorUp aria-hidden="true" /> {screenLabel}
-        </button>}
-        {!boardOpen && teacherCamera && <button type="button" className="lesson-tool lesson-icon-tool"
-          aria-label={teacherCameraLabel} title={teacherCameraLabel} onClick={() => setTeacherCameraHidden(previous => !previous)}>
-          {teacherCameraHidden ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
         </button>}
         <button type="button" className="lesson-tool" aria-pressed={boardOpen} onClick={() => {
           setBoardMounted(true);

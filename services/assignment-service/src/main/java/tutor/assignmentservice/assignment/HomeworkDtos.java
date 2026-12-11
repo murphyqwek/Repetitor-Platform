@@ -14,13 +14,14 @@ public final class HomeworkDtos {
                             @Min(1) @Max(100) int maxScore, UUID examPositionId) {}
     public record DraftInput(@NotBlank @Size(max = 255) String title, @Size(max = 4000) String description,
                              @Min(1) @Max(32767) int subjectId, UUID examStructureVersionId,
-                             @Positive Integer expectedRevision, @NotNull @Size(max = 100) List<@NotNull @Valid ItemInput> items) {}
+                             @Positive Integer expectedRevision, @NotNull @Size(max = 100) List<@NotNull @Valid ItemInput> items,
+                             @Min(1) @Max(1440) Integer durationMinutes) {}
     public record CopyInput(@NotBlank @Size(max = 255) String title) {}
     public record Item(UUID id, UUID taskId, UUID taskVersionId, int version, UUID currentVersionId, int position,
                        int maxScore, UUID examPositionId, String statement, String answerType, boolean taskDeleted, boolean newerVersionAvailable) {}
     public record Draft(UUID id, UUID teacherId, int subjectId, String title, String description, int revision,
                         UUID examStructureVersionId, UUID examDefinitionId, int taskCount, int maxScore, boolean publishable,
-                        Instant createdAt, Instant updatedAt, List<Item> items) {}
+                        Instant createdAt, Instant updatedAt, List<Item> items, Integer durationMinutes) {}
 
     public record Selection(@NotNull @Size(max = 20) List<@NotNull UUID> courseIds,
                             @NotNull @Size(max = 500) List<@NotNull UUID> studentIds) {}

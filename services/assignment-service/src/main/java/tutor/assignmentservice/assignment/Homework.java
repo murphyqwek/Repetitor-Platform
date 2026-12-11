@@ -93,7 +93,7 @@ class Homework {
     public Draft copy(UUID id, CurrentUser actor, CopyInput input) {
         var draft = withItems(requireDraft(id, actor, true, true));
         return createDraft(actor.id(), new DraftInput(input.title(), draft.description(), draft.subjectId(),
-                draft.examStructureVersionId(), null, itemInputs(draft)));
+                draft.examStructureVersionId(), null, itemInputs(draft), draft.durationMinutes()));
     }
 
     @Transactional
@@ -123,6 +123,7 @@ class Homework {
                 if (positions.get(i) != i + 1) throw invalid("INVALID_TASK_POSITIONS", "Task positions must be consecutive");
             }
         } else {
+            if (input.durationMinutes() != null) throw invalid("INVALID_EXAM_DURATION", "The exam structure defines the draft duration");
             validateExam(input.examStructureVersionId(), input.subjectId(), input.items(), candidates);
         }
         return candidates;
@@ -229,9 +230,12 @@ class Homework {
         boolean timed = "EXAM".equals(input.mode());
         UUID structure = draft.examStructureVersionId();
         if (structure == null) {
-            if (timed || input.scaleVersion() != null)
-                throw invalid("INVALID_EXAM_STRUCTURE", "An exam requires a complete exam variant");
-            return new ExamSettings(input.mode(), null, null);
+            if (input.scaleVersion() != null)
+                throw invalid("INVALID_EXAM_SCALE", "A grading scale requires an exam structure");
+            Integer minutes = input.minutes() == null ? draft.durationMinutes() : input.minutes();
+            if (timed && minutes == null)
+                throw invalid("INVALID_EXAM_DURATION", "Set an exam duration between 1 and 1440 minutes");
+            return new ExamSettings(input.mode(), null, timed ? minutes : null);
         }
         var layout = validateExam(structure, draft.subjectId(), itemInputs(draft), candidates);
         if (draft.items().size() != layout.slots().size())
@@ -315,7 +319,7 @@ class Homework {
     private Draft withItems(Draft draft) {
         return new Draft(draft.id(), draft.teacherId(), draft.subjectId(), draft.title(), draft.description(), draft.revision(),
                 draft.examStructureVersionId(), draft.examDefinitionId(), draft.taskCount(), draft.maxScore(), draft.publishable(),
-                draft.createdAt(), draft.updatedAt(), repository.items(draft.id(), false));
+                draft.createdAt(), draft.updatedAt(), repository.items(draft.id(), false), draft.durationMinutes());
     }
 
     private static UUID listOwner(CurrentUser actor, UUID teacher) {
@@ -376,6 +380,8 @@ class Homework {
     private Instant now() { return clock.instant().truncatedTo(ChronoUnit.MICROS); }
     private static void ensureFuture(Instant due, Instant now) {
         if (!due.isAfter(now)) throw invalid("INVALID_DEADLINE", "Deadline must be in the future");
+        if (!due.isBefore(Instant.parse("+10000-01-02T00:00:00Z")))
+            throw invalid("INVALID_DEADLINE", "Deadline year must have four digits");
     }
     private static String searchText(String value) {
         if (value == null) return "";

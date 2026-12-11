@@ -6,7 +6,7 @@ import { ArrowLeft, ExternalLink, Hand } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { clock, describe, displayDay, EducationError, request, useAction } from '../education/client';
 import { Actions, Feedback, Loading, Modal } from '../education/controls';
-import { LessonCall } from './LessonCall';
+import { LessonCall, RaisedHandsNotice, type RaisedHand } from './LessonCall';
 
 const Board = dynamic(() => import('./SharedBoard').then(module => module.SharedBoard), {
   ssr: false,
@@ -15,7 +15,6 @@ const Board = dynamic(() => import('./SharedBoard').then(module => module.Shared
 
 type Room = {
   id: string | null;
-  teacherId: string;
   courseTitle: string;
   meetingUrl: string | null;
   startsAt: string;
@@ -27,7 +26,7 @@ type Room = {
   canEditBoard: boolean;
   canRaiseHand: boolean;
   handRaised: boolean;
-  raisedHands: { studentId: string; displayName: string }[];
+  raisedHands: RaisedHand[];
 };
 
 const root = '/online-lessons';
@@ -123,11 +122,7 @@ export function OnlineLesson({ courseId, lessonId, date, boardOnly = false }: {
       </div>
     </header>
     <Feedback message={error || handAction.error || (confirmFinish ? '' : operation.error)} />
-    {room?.canEditBoard && <div aria-live="polite">
-      {room.raisedHands.length > 0 && <p className="lesson-raised-hands">
-        <Hand aria-hidden="true" /> Подняли руку — {room.raisedHands.map(hand => hand.displayName).join(', ')}
-      </p>}
-    </div>}
+    {boardOnly && room?.status === 'ACTIVE' && <RaisedHandsNotice hands={room.raisedHands} />}
     {!room && !error && <Loading />}
     {room?.status === 'SCHEDULED' && (room.canStart && !boardOnly
       ? <button className="edu-primary" disabled={operation.busy} onClick={() => change('start')}>Начать занятие</button>
@@ -136,7 +131,7 @@ export function OnlineLesson({ courseId, lessonId, date, boardOnly = false }: {
     {room?.status === 'ACTIVE' && room.id && (boardOnly ?
       <div className="lesson-board-page"><Board key={room.id} path={`${root}/${room.id}/board`} canEdit={room.canEditBoard} /></div> :
       <LessonCall key={room.id} path={room.videoConfigured ? `${root}/${room.id}/video-token` : undefined}
-        teacherId={room.teacherId} boardUrl={boardUrl}>
+        boardUrl={boardUrl} raisedHands={room.raisedHands}>
         <Board path={`${root}/${room.id}/board`} canEdit={room.canEditBoard} />
       </LessonCall>)}
     {confirmFinish && <Modal title="Завершить занятие?" close={() => setConfirmFinish(false)}>

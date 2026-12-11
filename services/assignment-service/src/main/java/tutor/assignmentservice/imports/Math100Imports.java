@@ -60,11 +60,13 @@ class Math100Imports {
     }
 
     List<ImportCandidate.Task> fetch(String topic, Runnable beforeRequest) {
-        var topics = catalog.activeTopicIds(SUBJECT);
-        return parse(topic, url -> {
+        var problems = parse(topic, url -> {
             beforeRequest.run();
             return download(url);
-        }).stream().map(problem -> {
+        });
+        var topics = catalog.ensureImportTopics(SUBJECT, problems.stream().map(problem -> problem.topics().get(0))
+                .distinct().sorted().toList());
+        return problems.stream().map(problem -> {
             var ids = problem.topics().stream()
                     .map(name -> topics.get(name.toLowerCase(Locale.ROOT)))
                     .filter(java.util.Objects::nonNull).collect(Collectors.toSet());

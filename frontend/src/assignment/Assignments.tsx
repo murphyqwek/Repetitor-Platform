@@ -5,9 +5,9 @@ import { ArrowLeft, Plus } from 'lucide-react';
 import type { Profile } from '../api';
 import { Actions, Feedback, Field, Loading, Modal } from '../education/controls';
 import { useAction } from '../education/client';
-import { answerNames, assignment, assignmentLink, formString, taskSourceNames, type Receipt, type Structure, type Subject,
-  type Task, type TaskDetail, type TaskVersion, useAssignment, withQuery } from './client';
-import { CursorList, ExamPicker, StructurePicker, TopicPicker } from './controls';
+import { answerNames, assignment, assignmentLink, formString, MATH_SUBJECT_ID, taskSourceNames, type Receipt, type Subject,
+  type Task, type TaskDetail, type TaskVersion, type Topic, useAssignment, withQuery } from './client';
+import { CursorList, TopicPicker } from './controls';
 import { TaskEditor, TaskText } from './TaskEditor';
 import { ExamCatalog } from './ExamCatalog';
 import { useTaskActivity } from './StudentActivity';
@@ -21,76 +21,88 @@ type Variant = { key: string; subjectId: number; year: number; number: number; t
 export function Assignments({ user }: { user: Profile }) {
   const [section, setSection] = useState<'bank' | 'catalog' | 'imports' | 'homework'>('bank');
   const admin = user.roles.includes('ADMIN');
-  const subjects = useAssignment<Subject[]>(section === 'bank' || section === 'catalog' ? '/subjects' : null);
+  const canCreate = admin || user.roles.includes('TEACHER');
+  const [startExam, setStartExam] = useState(false);
+  const [bankTopic, setBankTopic] = useState<Topic>();
+  const subjects = useAssignment<Subject[]>(canCreate && (section === 'bank' || section === 'catalog') ? '/subjects' : null);
+  if (!canCreate) return <>
+    <header className="edu-heading"><h1>Задачи</h1></header>
+    <Homework user={user} />
+  </>;
   return <>
     <header className="edu-heading"><h1>Задачи</h1></header>
     <nav className="edu-tabs" aria-label="Разделы задач">
-      <button aria-pressed={section === 'bank'} onClick={() => setSection('bank')}>Банк задач</button>
-      <button aria-pressed={section === 'homework'} onClick={() => setSection('homework')}>Домашние задания</button>
+      <button aria-pressed={section === 'bank'} onClick={() => { setBankTopic(undefined); setSection('bank'); }}>Банк задач</button>
+      <button aria-pressed={section === 'homework'} onClick={() => { setStartExam(false); setSection('homework'); }}>Домашние задания</button>
       <button aria-pressed={section === 'catalog'} onClick={() => setSection('catalog')}>Экзамены и темы</button>
       {admin && <button aria-pressed={section === 'imports'} onClick={() => setSection('imports')}>Импорт</button>}
     </nav>
-    {section === 'homework' ? <Homework user={user} /> : section === 'imports' ? admin && <TaskImports /> : <>
+    {section === 'homework' ? <Homework user={user} startExam={startExam} /> : section === 'imports' ? admin && <TaskImports /> : <>
       <Feedback message={subjects.error} />
       {subjects.loading && <Loading />}
-      {subjects.data && (section === 'bank' ? <TaskBank user={user} subjects={subjects.data} />
-        : <ExamCatalog admin={admin} subjects={subjects.data} />)}
+      {subjects.data && (section === 'bank' ? <TaskBank key={bankTopic?.id ?? 'all'} user={user} subjects={subjects.data} topic={bankTopic} />
+        : <ExamCatalog admin={admin} subject={subjects.data.find(item => item.id === MATH_SUBJECT_ID)}
+          newExam={() => { setStartExam(true); setSection('homework'); }}
+          openTopic={topic => { setBankTopic(topic); setSection('bank'); }} />)}
     </>}
   </>;
 }
 
-function TaskBank({ user, subjects }: { user: Profile; subjects: Subject[] }) {
-  const teacher = user.roles.includes('TEACHER');
+function TaskBank({ user, subjects, topic }: { user: Profile; subjects: Subject[]; topic?: Topic }) {
+  const teacher = user.roles.includes('TEACHER') || user.roles.includes('ADMIN');
   const admin = user.roles.includes('ADMIN');
   const [selected, setSelected] = useState<string>();
   const [create, setCreate] = useState(false);
   const [receipt, setReceipt] = useState<Receipt>();
+  const [editCopy, setEditCopy] = useState(false);
   const [revision, setRevision] = useState(0);
-  const [filters, setFilters] = useState<Filters>({ scope: 'AVAILABLE' });
+  const [filters, setFilters] = useState<Filters>({
+    scope: 'AVAILABLE', subjectId: topic?.subjectId, topicIds: topic ? String(topic.id) : undefined,
+  });
   const path = withQuery('/tasks', filters);
   return <>
-    {selected && <TaskView key={selected} id={selected} user={user} subjects={subjects} receipt={receipt} back={() => {
-      setSelected(undefined); setReceipt(undefined); setRevision(value => value + 1);
+    {selected && <TaskView key={selected} id={selected} user={user} subjects={subjects} receipt={receipt} editCopy={editCopy} copied={result => {
+      setReceipt(result); setEditCopy(true); setSelected(result.id);
+    }} back={() => {
+      setSelected(undefined); setReceipt(undefined); setEditCopy(false); setRevision(value => value + 1);
     }} />}
     <section className="edu-panel" hidden={!!selected}>
     <div className="edu-section-bar"><h2>Банк задач</h2>
       {teacher && <button className="edu-primary" disabled={!subjects.length} onClick={() => setCreate(true)}><Plus />Новая задача</button>}</div>
-    <TaskFilters teacher={teacher} admin={admin} subjects={subjects} applied={filters} apply={setFilters} />
+    <TaskFilters teacher={teacher} admin={admin} initialTopic={topic} applied={filters} apply={setFilters} />
     <CursorList<Task> key={`${path}:${revision}`} path={path} empty="Задачи не найдены.">{items => {
       const byNumber = (task: Task) => Number(task.source?.externalKey.split(':').at(-1) || 0);
       const ordered = filters.variant ? [...items].sort((a, b) => byNumber(a) - byNumber(b)) : items;
       return ordered.map(task => <div key={task.id} className="edu-row">
-      <div className="edu-grow"><div className="edu-task-preview"><TaskText text={task.statement} /></div>
+      <div className="edu-grow"><div className="edu-task-preview"><TaskText text={task.statement} taskVersion={task} /></div>
         <small>{subjects.find(subject => subject.id === task.subjectId)?.name} · {answerNames[task.answerType]} · {task.maxScore} баллов
-          {task.source && ` · ${taskSourceNames[task.source.code] ?? task.source.code}`}</small></div>
+          {task.source && ` · ${taskSourceNames[task.source.code] ?? task.source.code}`}
+          {task.topics.length > 0 && ` · ${task.topics.map(topic => topic.name).join(', ')}`}</small></div>
       <button className="edu-button" onClick={() => setSelected(task.id)}>Открыть</button>
     </div>);
     }}</CursorList>
-    {create && <TaskEditor subjects={subjects} close={() => setCreate(false)} saved={result => {
+    {create && <TaskEditor close={() => setCreate(false)} saved={result => {
       setReceipt(result); setCreate(false); setSelected(result.id);
     }} />}
     </section>
   </>;
 }
 
-function TaskFilters({ teacher, admin, subjects, applied, apply }: {
-  teacher: boolean; admin: boolean; subjects: Subject[]; applied: Filters; apply: (filters: Filters) => void;
+function TaskFilters({ teacher, admin, initialTopic, applied, apply }: {
+  teacher: boolean; admin: boolean; initialTopic?: Topic; applied: Filters; apply: (filters: Filters) => void;
 }) {
-  const [subject, setSubject] = useState(Number(applied.subjectId || 0));
+  const subject = initialTopic?.subjectId ?? MATH_SUBJECT_ID;
   const [variant, setVariant] = useState(String(applied.variant || ''));
   const variants = useAssignment<Variant[]>('/tasks/variants');
   const [scope, setScope] = useState(String(applied.scope || 'AVAILABLE'));
-  const [topics, setTopics] = useState<Subject[]>([]);
-  const [exam, setExam] = useState(String(applied.examDefinitionId || ''));
-  const [structure, setStructure] = useState<Structure>();
-  const [advanced, setAdvanced] = useState(false);
+  const [topics, setTopics] = useState<Subject[]>(initialTopic ? [initialTopic] : []);
+  const [advanced, setAdvanced] = useState(!!initialTopic);
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    apply({ scope, search: formString(form, 'search'), subjectId: subject || undefined,
+    apply({ scope, search: formString(form, 'search'), subjectId: initialTopic?.subjectId,
       answerType: formString(form, 'answerType'), checkMode: formString(form, 'checkMode'), teacherId: formString(form, 'teacherId'),
-      examDefinitionId: exam, examStructureVersionId: structure?.id,
-      position: formString(form, 'position'), topicIds: topics.map(topic => topic.id).join(','), variant,
+      topicIds: topics.map(topic => topic.id).join(','), variant,
     });
   }
   return <form className="edu-form-stack" onSubmit={submit}>
@@ -104,12 +116,9 @@ function TaskFilters({ teacher, admin, subjects, applied, apply }: {
         {(teacher || admin) && <option value="OWNED">{teacher ? 'Свои задачи' : 'Задачи преподавателя'}</option>}
         {admin && <option value="ALL">Все задачи</option>}
       </select></Field>
-      <Field label="Предмет"><select value={subject} onChange={event => {
-        setSubject(Number(event.target.value)); setTopics([]); setExam(''); setStructure(undefined); setVariant('');
-      }}><option value={0}>Все предметы</option>{subjects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
       {!!variants.data?.length && <Field label="Вариант"><select value={variant} onChange={event => setVariant(event.target.value)}>
         <option value="">Все варианты</option>
-        {variants.data.filter(item => !subject || item.subjectId === subject).map(item =>
+        {variants.data.filter(item => item.subjectId === subject).map(item =>
           <option key={item.key} value={item.key}>Ларин · ЕГЭ {item.year} · №{item.number} ({item.taskCount})</option>)}
       </select></Field>}
       <Field label="Поиск по условию"><input name="search" defaultValue={applied.search} maxLength={1000} /></Field>
@@ -122,30 +131,27 @@ function TaskFilters({ teacher, admin, subjects, applied, apply }: {
       <div className="edu-fields-grid">
         <Field label="Проверка"><select name="checkMode" defaultValue={applied.checkMode || ''}>
           <option value="">Любая</option><option value="AUTOMATIC">Автоматическая</option><option value="MANUAL">Ручная</option></select></Field>
-        <Field label="Номер позиции"><input name="position" type="number" min={1} defaultValue={applied.position} /></Field>
         {admin && <Field label="ID преподавателя"><input name="teacherId" defaultValue={applied.teacherId}
           required={scope === 'OWNED' && !teacher} pattern="[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}" /></Field>}
       </div>
       <TopicPicker key={subject} subjectId={subject} selected={topics} maximum={20} change={setTopics} />
-      {advanced && <><ExamPicker key={subject} subjectId={subject || undefined} examId={exam} choose={id => { setExam(id); setStructure(undefined); }} />
-        {exam && <StructurePicker examId={exam} selected={structure?.id} choose={setStructure} />}
-        {exam && <button type="button" className="edu-button" onClick={() => { setExam(''); setStructure(undefined); }}>Снять фильтр по экзамену</button>}</>}
     </details>
     <div><button className="edu-button">Найти задачи</button></div>
   </form>;
 }
 
-function TaskView({ id, user, subjects, receipt: initial, back }: {
-  id: string; user: Profile; subjects: Subject[]; receipt?: Receipt; back: () => void;
+function TaskView({ id, user, subjects, receipt: initial, editCopy, copied, back }: {
+  id: string; user: Profile; subjects: Subject[]; receipt?: Receipt; editCopy: boolean;
+  copied: (receipt: Receipt) => void; back: () => void;
 }) {
   const root = `/tasks/${id}`;
-  const teacher = user.roles.includes('TEACHER');
+  const teacher = user.roles.includes('TEACHER') || user.roles.includes('ADMIN');
   const admin = user.roles.includes('ADMIN');
   const student = user.roles.includes('STUDENT');
   const [receipt, setReceipt] = useState(initial);
   const [version, setVersion] = useState('');
   const [showHistory, setShowHistory] = useState(false);
-  const [edit, setEdit] = useState(false);
+  const [edit, setEdit] = useState(editCopy);
   const [remove, setRemove] = useState(false);
   const [notice, setNotice] = useState('');
   const current = useAssignment<TaskDetail>(root);
@@ -163,7 +169,7 @@ function TaskView({ id, user, subjects, receipt: initial, back }: {
     if (!task) return;
     void action.run(async () => {
       const result = await assignment<Receipt>(`${root}/copy`, 'POST', { sourceVersionId: task.versionId });
-      setNotice(`Копия создана. Версия ${result.version} доступна в своих задачах.`);
+      copied(result);
     });
   };
   return <>
@@ -172,7 +178,7 @@ function TaskView({ id, user, subjects, receipt: initial, back }: {
       <div className="edu-section-bar"><h2>Задача{task && ` · версия ${task.version}`}</h2>
         {task && <div className="edu-inline">
           {teacher && task.origin === 'IMPORTED' && <button className="edu-button" disabled={action.busy} onClick={copy}>Скопировать к себе</button>}
-          {manage && !version && <><button className="edu-button" onClick={() => setEdit(true)}>Редактировать</button>
+          {manage && !version && <><button className="edu-button" onClick={() => setEdit(true)}>Редактировать задачу и темы</button>
             <button className="edu-button" onClick={() => setRemove(true)}>Удалить</button></>}
         </div>}</div>
       <Feedback message={historical.error || (!receipt || !publication.data ? current.error : undefined) || action.error || publication.error} />
@@ -190,7 +196,6 @@ function TaskView({ id, user, subjects, receipt: initial, back }: {
         {!student && task.answerConfig.keys && <p>{task.answerConfig.keys.join(' · ')}</p>}
         {student && !version && <TaskPractice key={task.versionId} task={task} />}
         {task.topics.length > 0 && <p><strong>Темы</strong> {task.topics.map(topic => topic.name).join(', ')}</p>}
-        {task.examPositions.length > 0 && <p><strong>Позиции экзаменов</strong> {task.examPositions.map(position => position.position).join(', ')}</p>}
         {(teacher || admin) && task.correctAnswer && <AnswerSummary task={task} />}
         {(teacher || admin) && task.explanation && <><h3>Решение</h3><TaskText text={task.explanation} images={task.images} /></>}
         {task.images.length > 0 && <ul className="edu-access-list">{task.images.map(image =>
@@ -211,7 +216,7 @@ function TaskView({ id, user, subjects, receipt: initial, back }: {
           aria-pressed={version === item.id || (!version && item.current)} onClick={() => setVersion(item.current ? '' : item.id)}>
           Версия {item.version}{item.current ? ' · текущая' : ''}</button>)}</div>}</CursorList>}
     </section>}
-    {edit && task && <TaskEditor subjects={subjects} task={task} close={() => setEdit(false)} saved={result => {
+    {edit && task && <TaskEditor task={task} close={() => setEdit(false)} saved={result => {
       setReceipt(result); setEdit(false); current.reload(); publication.reload();
     }} />}
     {remove && <Modal title="Удалить задачу?" close={() => setRemove(false)}>

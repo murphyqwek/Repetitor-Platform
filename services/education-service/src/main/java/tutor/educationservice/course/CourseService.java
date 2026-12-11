@@ -5,7 +5,6 @@ import java.time.Clock;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Propagation;
@@ -40,13 +39,10 @@ public class CourseService {
         if (teacherId != null) {
             permissions.requireRole(Role.ADMIN);
             var teacher = identity.user(accessToken, teacherId);
-            if (!teacher.roles().contains(Role.TEACHER)) {
+            if (!teacher.roles().contains(Role.TEACHER) && !teacher.roles().contains(Role.ADMIN)) {
                 throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "INVALID_TEACHER", "Course owner must be a teacher");
             }
         } else {
-            if (!user.roles().contains(Role.TEACHER)) {
-                throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "INVALID_REQUEST", "teacherId is required for an administrator without a teacher role");
-            }
             teacherId = user.id();
         }
         // Identity lookup is complete before the repository starts its write transaction.
@@ -118,10 +114,10 @@ public class CourseService {
             case ALL -> permissions.requireRole(Role.ADMIN);
             case OWNED -> {
                 if (teacherId != null) permissions.requireRole(Role.ADMIN);
-                else if (user.roles().contains(Role.TEACHER)) owner = user.id();
-                else if (user.roles().contains(Role.ADMIN)) {
-                    throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "teacherId is required for administrator OWNED scope");
-                } else throw new AccessDeniedException("Access denied");
+                else {
+                    permissions.requireTeacherOrAdmin();
+                    owner = user.id();
+                }
             }
             case ENROLLED -> {
                 permissions.requireRole(Role.STUDENT);

@@ -8,12 +8,12 @@ import { visit } from 'unist-util-visit';
 import type { Root } from 'hast';
 import { Feedback, Field, Loading, Modal } from '../education/controls';
 import { useAction } from '../education/client';
-import { answerNames, assignment, assignmentLink, formString, type AnswerOption, type AnswerType,
-  type Receipt, type Structure, type Subject, type TaskDetail, type TaskImage } from './client';
-import { ExamPicker, StructurePicker, TopicPicker } from './controls';
+import { answerNames, assignment, assignmentLink, formString, MATH_SUBJECT_ID, type AnswerOption, type AnswerType,
+  type Receipt, type Task, type TaskDetail, type TaskImage } from './client';
+import { TopicPicker } from './controls';
+import { normalizeMath100Tex } from './math100Tex';
 
 type Match = { id: string; key: string; value: string };
-type ExamPosition = TaskDetail['examPositions'][number];
 const imagePattern = /!\[([^\]]*)\]\(attachment:([a-f0-9-]{36})\)/gi;
 
 function math100Code() {
@@ -26,31 +26,41 @@ function math100Code() {
       const formula = /^(?:\\\(([\s\S]+)\\\)|\\\[([\s\S]+)\\\])$/.exec(child.value);
       if (!formula) return;
       node.properties.className = [formula[1] === undefined ? 'math-display' : 'math-inline'];
-      child.value = formula[1] ?? formula[2];
+      child.value = normalizeMath100Tex(formula[1] ?? formula[2]);
     });
   };
 }
 
-export function TaskText({ text, images = [] }: { text: string; images?: TaskImage[] }) {
+export function TaskText({ text, images = [], taskVersion }: {
+  text: string; images?: TaskImage[]; taskVersion?: Pick<Task, 'id' | 'versionId'>;
+}) {
+  const larin = /^Ларин · ЕГЭ \d+ · вариант №/.test(text);
   return <div className="edu-task-text"><Markdown skipHtml
     remarkPlugins={[remarkMath]} rehypePlugins={[math100Code, [rehypeKatex, { trust: false, maxExpand: 1000, maxSize: 20 }]]}
     urlTransform={(url, property) => {
       if (property !== 'src') return defaultUrlTransform(url);
       const attachment = /^attachment:([a-f0-9-]{36})$/i.exec(url)?.[1]?.toLowerCase();
+      if (!attachment) return undefined;
       const image = images.find(item => item.id === attachment);
-      return image ? assignmentLink(image.downloadUrl) : undefined;
+      if (image) return assignmentLink(image.downloadUrl);
+      if (taskVersion) {
+        return assignmentLink(`/tasks/${encodeURIComponent(taskVersion.id)}/versions/${encodeURIComponent(taskVersion.versionId)}/images/${attachment}/content`);
+      }
+      return undefined;
     }}
-    components={{ img: ({ src, alt }) => src ? <img src={src} alt={alt || 'Вложение к задаче'} loading="lazy" /> : <span>{alt}</span> }}>
+    components={{ img: ({ src, alt }) => {
+      const description = larin ? 'Условие задания Ларина' : alt || 'Вложение к задаче';
+      return src ? <img src={src} alt={description} loading="lazy" /> : <span>{description}</span>;
+    } }}>
     {text}</Markdown></div>;
 }
 
-export function TaskEditor({ subjects, task, close, saved }: {
-  subjects: Subject[]; task?: TaskDetail; close: () => void; saved: (receipt: Receipt) => void;
+export function TaskEditor({ task, close, saved }: {
+  task?: TaskDetail; close: () => void; saved: (receipt: Receipt) => void;
 }) {
-  const [subjectId, setSubjectId] = useState(task?.subjectId ?? subjects[0]?.id ?? 0);
+  const subjectId = task?.subjectId ?? MATH_SUBJECT_ID;
   const [answerType, setAnswerType] = useState<AnswerType>(task?.answerType ?? 'TEXT');
   const [topics, setTopics] = useState(task?.topics ?? []);
-  const [positions, setPositions] = useState(task?.examPositions ?? []);
   const [statement, setStatement] = useState(task?.statement ?? '');
   const [explanation, setExplanation] = useState(task?.explanation ?? '');
   const [uploads, setUploads] = useState<TaskImage[]>([]);
@@ -92,7 +102,8 @@ export function TaskEditor({ subjects, task, close, saved }: {
       const result = await assignment<Receipt>(task ? `/tasks/${task.id}` : '/tasks', task ? 'PUT' : 'POST', {
         subjectId, statement, explanation: explanation || null, answerType, answerConfig: config, correctAnswer: correct,
         maxScore: Number(form.get('maxScore')), topicIds: topics.map(topic => topic.id),
-        examPositionIds: positions.map(position => position.id), ...(task && { expectedVersionId: task.versionId }),
+        examPositionIds: task?.examPositions.map(position => position.id) ?? [],
+        ...(task && { expectedVersionId: task.versionId }),
       });
       saved(result);
     });
@@ -111,12 +122,7 @@ export function TaskEditor({ subjects, task, close, saved }: {
   }
 
   return <Modal title={task ? 'Редактировать задачу' : 'Новая задача'} close={close} wide><form className="edu-form-stack" onSubmit={submit}>
-    <div className="edu-fields-grid">
-      <Field label="Предмет"><select value={subjectId} required disabled={!!task} onChange={event => {
-        setSubjectId(Number(event.target.value)); setTopics([]); setPositions([]);
-      }}>{subjects.map(subject => <option key={subject.id} value={subject.id}>{subject.name}</option>)}</select></Field>
-      <Field label="Максимальный балл"><input type="number" name="maxScore" min={1} max={100} defaultValue={task?.maxScore ?? 1} required /></Field>
-    </div>
+    <Field label="Максимальный балл"><input type="number" name="maxScore" min={1} max={100} defaultValue={task?.maxScore ?? 1} required /></Field>
     <Field label="Условие"><textarea rows={5} value={statement} onChange={event => setStatement(event.target.value)} maxLength={20000} required /></Field>
     <Field label="Решение"><textarea rows={4} value={explanation} onChange={event => setExplanation(event.target.value)} maxLength={20000} /></Field>
     <div className="edu-fields-grid">
@@ -169,34 +175,7 @@ export function TaskEditor({ subjects, task, close, saved }: {
       {matches.length < 20 && <button type="button" className="edu-button" onClick={() => setMatches(items => [...items, { id: crypto.randomUUID(), key: '', value: '' }])}>Добавить пару</button>}
     </fieldset>}
     <TopicPicker key={`topics-${subjectId}`} subjectId={subjectId} selected={topics} maximum={20} change={setTopics} />
-    <PositionPicker key={`positions-${subjectId}`} subjectId={subjectId} mode={answerType === 'FILES' ? 'MANUAL' : 'AUTOMATIC'}
-      selected={positions} change={setPositions} />
     <Feedback message={action.error || media.error} />
     <div><button className="edu-primary" disabled={action.busy || media.busy || !subjectId}>Сохранить задачу</button></div>
   </form></Modal>;
-}
-
-function PositionPicker({ subjectId, mode, selected, change }: {
-  subjectId: number; mode: 'AUTOMATIC' | 'MANUAL'; selected: ExamPosition[]; change: (value: ExamPosition[]) => void;
-}) {
-  const [exam, setExam] = useState('');
-  const [structure, setStructure] = useState<Structure>();
-  const [show, setShow] = useState(false);
-  return <details className="edu-disclosure" onToggle={event => setShow(event.currentTarget.open)}>
-    <summary>Позиции экзаменов{selected.length > 0 && ` · ${selected.length}`}</summary>
-    {selected.map(item => <button key={item.id} type="button" className="edu-button" onClick={() => change(selected.filter(row => row.id !== item.id))}>
-      Убрать позицию {item.position} · {item.structureVersionId.slice(0, 8)}
-    </button>)}
-    {show && !!subjectId && <>
-      <ExamPicker subjectId={subjectId} examId={exam} choose={id => { setExam(id); setStructure(undefined); }} />
-      {exam && <StructurePicker examId={exam} selected={structure?.id} choose={setStructure} />}
-      {structure?.positions.filter(item => item.checkMode === mode).map(item => {
-        const checked = selected.some(row => row.id === item.id);
-        return <label className="edu-inline" key={item.id}><input type="checkbox" checked={checked} disabled={!checked && selected.length >= 500}
-          onChange={() => change(checked ? selected.filter(row => row.id !== item.id)
-            : [...selected, { id: item.id, position: item.position, examDefinitionId: exam, structureVersionId: structure.id }])} />
-          Позиция {item.position} · {item.maxScore} баллов</label>;
-      })}
-    </>}
-  </details>;
 }

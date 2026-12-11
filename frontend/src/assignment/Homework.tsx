@@ -5,14 +5,14 @@ import { ArrowLeft, Plus } from 'lucide-react';
 import type { Profile } from '../api';
 import { useAction } from '../education/client';
 import { Actions, Feedback, Loading, Modal } from '../education/controls';
-import { assignment, type Subject, type TaskImage, useAssignment } from './client';
+import { assignment, useAssignment } from './client';
 import { CursorList } from './controls';
 import { HomeworkEditor } from './HomeworkEditor';
 import { HomeworkPublication } from './HomeworkPublication';
 import { TaskText } from './TaskEditor';
 import { StudentHomework } from './StudentHomework';
 import { ReviewHomework } from './ReviewHomework';
-import { homeworkDate as deadline, statusNames, type ReviewRow, type StudentWork } from './submissionClient';
+import { homeworkDate as deadline, statusNames, studentStatusNames, type ReviewRow, type StudentWork } from './submissionClient';
 
 export type DraftItem = {
   id: string; taskId: string; taskVersionId: string; position: number; maxScore: number; statement: string;
@@ -22,6 +22,7 @@ export type Draft = {
   id: string; teacherId: string; title: string; description: string | null; subjectId: number;
   revision: number; taskCount: number; maxScore: number; publishable: boolean; items: DraftItem[] | null;
   examStructureVersionId?: string | null; examDefinitionId?: string | null;
+  durationMinutes?: number | null;
 };
 type Published = {
   id: string; title: string; comment: string | null; dueAt: string; publishedAt: string; taskCount: number;
@@ -32,15 +33,13 @@ type Section = 'drafts' | 'published' | 'student' | 'reviews';
 type Screen = { kind: 'new'; exam?: boolean } | { kind: 'draft' | 'edit' | 'publish' | 'published' | 'student'; id: string }
   | { kind: 'review'; id: string; assignment?: string };
 
-export function Homework({ user }: { user: Profile }) {
-  const teacher = user.roles.includes('TEACHER');
-  const manage = teacher || user.roles.includes('ADMIN');
+export function Homework({ user, startExam = false }: { user: Profile; startExam?: boolean }) {
+  const manage = user.roles.includes('TEACHER') || user.roles.includes('ADMIN');
   const student = user.roles.includes('STUDENT');
   const [section, setSection] = useState<Section>(manage ? 'drafts' : 'student');
-  const [screen, setScreen] = useState<Screen>();
+  const [screen, setScreen] = useState<Screen | undefined>(startExam && manage ? { kind: 'new', exam: true } : undefined);
   const [notice, setNotice] = useState('');
   const [revision, setRevision] = useState(0);
-  const subjects = useAssignment<Subject[]>(screen?.kind === 'new' || screen?.kind === 'edit' ? '/subjects' : null);
   const draft = useAssignment<Draft>(screen?.kind === 'draft' || screen?.kind === 'edit' || screen?.kind === 'publish'
     ? '/assignment-templates/' + screen.id : null);
   const published = useAssignment<Published>(screen?.kind === 'published' ? '/assignments/' + screen.id : null);
@@ -49,35 +48,30 @@ export function Homework({ user }: { user: Profile }) {
   const remove = useAction();
   const current = draft.data;
   const canEdit = current && (current.teacherId === user.id || user.roles.includes('ADMIN'));
-  const canPublish = current && teacher && current.teacherId === user.id && current.publishable;
+  const canPublish = current && manage && current.teacherId === user.id && current.publishable;
 
   function choose(next: Section) { setSection(next); setScreen(undefined); setNotice(''); }
-  function saved(value: Draft) {
+  function saved(value: Draft, publish: boolean) {
     draft.reload();
     setRevision(value => value + 1);
-    setScreen({ kind: 'draft', id: value.id });
+    setScreen({ kind: publish && value.publishable ? 'publish' : 'draft', id: value.id });
   }
   function open(next: Screen) { setNotice(''); setScreen(next); }
 
   return <section className="edu-panel">
-    <nav className="edu-inline" aria-label="Списки домашних заданий">
-      {manage && <>
+    {manage && <nav className="edu-inline" aria-label="Списки домашних заданий">
         <button className="edu-button" aria-pressed={section === 'drafts'} onClick={() => choose('drafts')}>Черновики</button>
         <button className="edu-button" aria-pressed={section === 'published'} onClick={() => choose('published')}>Выданные</button>
         <button className="edu-button" aria-pressed={section === 'reviews'} onClick={() => choose('reviews')}>Проверка</button>
-      </>}
-      {student && <button className="edu-button" aria-pressed={section === 'student'} onClick={() => choose('student')}>Мне выданы</button>}
-    </nav>
+      {student && <button className="edu-button" aria-pressed={section === 'student'} onClick={() => choose('student')}>Мои работы</button>}
+    </nav>}
     {notice && <p className="edu-success" role="status">{notice}</p>}
     {!screen && section === 'drafts' && <>
-      {teacher && <div className="edu-section-bar"><h2>Черновики</h2>
-        <div className="edu-inline">
-          <button className="edu-primary" onClick={() => open({ kind: 'new' })}><Plus />Новая домашка</button>
-          <button className="edu-button" onClick={() => open({ kind: 'new', exam: true })}><Plus />Новый пробник</button>
-        </div>
+      {manage && <div className="edu-section-bar"><h2>Черновики</h2>
+        <button className="edu-primary" onClick={() => open({ kind: 'new' })}><Plus />Новая домашка</button>
       </div>}
       <CursorList<Draft> key={revision} path="/assignment-templates" empty="Черновиков пока нет.">{rows => rows.map(row =>
-        <WorkRow key={row.id} title={row.title} info={`${row.examStructureVersionId ? 'Экзаменационный вариант · ' : ''}${workSize(row)}`}
+        <WorkRow key={row.id} title={row.title} info={`${row.examStructureVersionId || row.durationMinutes ? 'Экзамен · ' : ''}${workSize(row)}`}
           open={() => open({ kind: 'draft', id: row.id })} />)}
       </CursorList>
     </>}
@@ -88,7 +82,8 @@ export function Homework({ user }: { user: Profile }) {
     </CursorList>}
     {!screen && section === 'student' && <CursorList<StudentWork> path="/submissions/my" empty="Вам пока не выдали домашних заданий.">{rows =>
       rows.map(row => <WorkRow key={row.id} title={row.title}
-        info={`${row.mode === 'EXAM' ? 'Пробный экзамен · ' : ''}${row.teacher.displayName} · Срок до ${deadline(row.dueAt)} · ${statusNames[row.status]}`}
+        info={studentStatusNames[row.status]}
+        score={row.status === 'REVIEWED' && row.finalScore != null ? `${row.finalScore} из ${row.maxScore} баллов` : undefined}
         open={() => open({ kind: 'student', id: row.id })} />)}
     </CursorList>}
     {!screen && section === 'reviews' && <>
@@ -103,12 +98,12 @@ export function Homework({ user }: { user: Profile }) {
       else if (screen.kind === 'review' && screen.assignment) setScreen({ kind: 'published', id: screen.assignment });
       else setScreen(undefined);
     }}><ArrowLeft />Назад</button>}
-    <Feedback message={draft.error || published.error || subjects.error} />
-    {(draft.loading || published.loading || subjects.loading) && <Loading />}
-    {subjects.data && (screen?.kind === 'new' || (screen?.kind === 'edit' && current)) &&
-      <HomeworkEditor key={current ? `${current.id}:${current.revision}` : 'new'} draft={current} subjects={subjects.data}
-        exam={screen.kind === 'new' ? !!screen.exam : !!current?.examStructureVersionId}
-        bankOwner={current && (!teacher || current.teacherId !== user.id) ? current.teacherId : undefined} saved={saved} />}
+    <Feedback message={draft.error || published.error} />
+    {(draft.loading || published.loading) && <Loading />}
+    {(screen?.kind === 'new' || (screen?.kind === 'edit' && current)) &&
+      <HomeworkEditor key={current ? `${current.id}:${current.revision}` : 'new'} draft={current}
+        exam={screen.kind === 'new' ? !!screen.exam : !!(current?.examStructureVersionId || current?.durationMinutes)}
+        bankOwner={current && current.teacherId !== user.id ? current.teacherId : undefined} saved={saved} />}
     {screen?.kind === 'draft' && current && <>
       <div className="edu-section-bar"><h2>{current.title}</h2><span className="edu-muted">{workSize(current)}</span></div>
       {current.description && <p>{current.description}</p>}
@@ -117,7 +112,7 @@ export function Homework({ user }: { user: Profile }) {
         <button className="edu-button" onClick={() => open({ kind: 'edit', id: current.id })}>Редактировать</button>
         <button className="edu-button edu-danger-text" onClick={() => setConfirmDelete(true)}>Удалить черновик</button>
         {canPublish && <button className="edu-primary" onClick={() => open({ kind: 'publish', id: current.id })}>
-          {current.examStructureVersionId ? 'Выдать вариант' : 'Выдать домашку'}
+          {current.examStructureVersionId || current.durationMinutes ? 'Выдать экзамен' : 'Выдать домашку'}
         </button>}
       </Actions>}
       {current.examStructureVersionId && !current.publishable &&
@@ -135,7 +130,7 @@ export function Homework({ user }: { user: Profile }) {
     {screen?.kind === 'publish' && current && <HomeworkPublication draft={current} published={receipt => {
       choose('published');
       setScreen({ kind: 'published', id: receipt.id });
-      setNotice(`Домашка выдана. Получателей: ${receipt.recipientCount}.`);
+      setNotice(`${current.examStructureVersionId || current.durationMinutes ? 'Работа выдана' : 'Домашка выдана'}. Получателей: ${receipt.recipientCount}.`);
     }} />}
     {published.data && <>
       <div className="edu-section-bar"><h2>{published.data.title}</h2><span className="edu-muted">{workSize(published.data)}</span></div>
@@ -161,8 +156,9 @@ function ReviewList({ path, open }: { path: string; open: (id: string) => void }
   </CursorList>;
 }
 
-function WorkRow({ title, info, open }: { title: string; info: string; open: () => void }) {
+function WorkRow({ title, info, score, open }: { title: string; info: string; score?: string; open: () => void }) {
   return <div className="edu-row"><div className="edu-grow"><strong>{title}</strong><small>{info}</small></div>
+    {score && <strong className="edu-work-score">{score}</strong>}
     <button className="edu-button" onClick={open} aria-label={`Открыть «${title}»`}>Открыть</button></div>;
 }
 
@@ -170,12 +166,11 @@ function workSize(row: { taskCount: number; maxScore: number }) {
   return `Задач: ${row.taskCount} · Баллы: ${row.maxScore}`;
 }
 
-function WorkItems({ items }: { items: (Pick<DraftItem, 'id' | 'position' | 'maxScore' | 'statement' | 'taskDeleted' | 'newerVersionAvailable'>
-  & { images?: TaskImage[] })[] | null }) {
+function WorkItems({ items }: { items: DraftItem[] | null }) {
   return <>{items?.map(item => <article className="edu-panel" key={item.id}>
     <h3>Задача {item.position} · Баллы: {item.maxScore}</h3>
     {item.taskDeleted && <p className="edu-muted">Задача удалена из банка.</p>}
     {!item.taskDeleted && item.newerVersionAvailable && <p className="edu-muted">В банке есть новая версия.</p>}
-    <TaskText text={item.statement} images={item.images} />
+    <TaskText text={item.statement} taskVersion={{ id: item.taskId, versionId: item.taskVersionId }} />
   </article>)}</>;
 }

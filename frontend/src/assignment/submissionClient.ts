@@ -5,6 +5,9 @@ export const statusNames: Record<Status, string> = {
   NOT_STARTED: 'Назначено', IN_PROGRESS: 'В процессе', SUBMITTED: 'Отправлено на проверку',
   IN_REVIEW: 'На проверке', REVIEWED: 'Проверено', MISSED: 'Срок пропущен',
 };
+export const studentStatusNames: Record<Status, string> = {
+  ...statusNames, NOT_STARTED: 'Не начато', SUBMITTED: 'На проверке',
+};
 export type Body = Record<string, string | string[]>;
 type Person = { id: string; displayName: string };
 export type Attachment = TaskImage & { sizeBytes: number; position: number };

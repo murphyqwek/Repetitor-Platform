@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import type { Profile } from '../api';
 import { Assignments } from './Assignments';
+import { HomeworkPublication } from './HomeworkPublication';
 import { TaskText } from './TaskEditor';
 import { TaskImports } from './TaskImports';
 import { StudentHomework } from './StudentHomework';
@@ -49,7 +50,6 @@ it('creates a homework draft from the bank and publishes to an individually sele
   await user.click(screen.getByRole('button', { name: 'Домашние задания' }));
   await user.click(screen.getByRole('button', { name: 'Новая домашка' }));
   await user.type(await screen.findByLabelText('Название'), draft.title);
-  await user.click(screen.getByText('Добавить задачи из банка'));
   await user.click(await screen.findByRole('button', { name: 'Добавить задачу' }));
   await user.click(screen.getByRole('button', { name: 'Сохранить черновик' }));
   const issue = await screen.findByRole('button', { name: 'Выдать домашку' });
@@ -58,10 +58,23 @@ it('creates a homework draft from the bank and publishes to an individually sele
     .toEqual([{ taskVersionId: 'v1', position: 1, maxScore: 1 }]);
   await user.click(issue);
   await user.click(await screen.findByRole('button', { name: 'Ученики курса «Математика»' }));
+  const course = screen.getByRole('checkbox', { name: 'Математика' });
+  const pupil = await screen.findByRole('checkbox', { name: 'Иван' });
+  await user.click(course);
+  expect(pupil).toBeChecked();
+  await user.click(pupil);
+  await waitFor(() => {
+    expect(pupil).not.toBeChecked();
+    expect(course).not.toBeChecked();
+    expect(course).not.toBePartiallyChecked();
+  });
+  expect(screen.getByRole('button', { name: 'Опубликовать' })).toBeDisabled();
   await user.click(await screen.findByRole('checkbox', { name: 'Иван' }));
-  fireEvent.change(screen.getByLabelText('Срок сдачи по местному времени'), { target: { value: '2099-12-25T18:00' } });
-  await user.click(screen.getByRole('button', { name: 'Проверить получателей' }));
-  await screen.findByText('Найдено получателей: 1. Можно выдать: 1.');
+  const date = screen.getByLabelText('Дата сдачи');
+  await user.type(date, '2512209922');
+  expect(date).toHaveValue('25.12.2099');
+  fireEvent.change(screen.getByLabelText('Время сдачи (местное)'), { target: { value: '18:00' } });
+  expect(screen.queryByRole('button', { name: 'Проверить получателей' })).not.toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Опубликовать' }));
   await screen.findByText('Домашка выдана. Получателей: 1.');
   const sent = fetch.mock.calls.find(([path]) => path === root + '/assignment-templates/draft/publish')?.[1];
@@ -69,12 +82,54 @@ it('creates a homework draft from the bank and publishes to an individually sele
   expect(JSON.parse(String(sent?.body))).toMatchObject({ expectedRevision: 1, courseIds: [], studentIds: ['student'], dueAt });
 });
 
+it('keeps recipients from other roster pages and excludes a student enrolled in both selected courses', async () => {
+  document.cookie = 'XSRF-TOKEN=test-csrf; path=/';
+  const excluded = { studentId: 'excluded', displayName: 'Иван' };
+  const retained = { studentId: 'retained', displayName: 'Мария' };
+  const other = { studentId: 'other', displayName: 'Алексей' };
+  const firstPage = { items: [excluded], nextCursor: 'next', hasMore: true };
+  const base = '/education-api/data/courses';
+  const homework = root + '/assignment-templates/draft';
+  const fetch = vi.fn(async (path: string, options?: RequestInit) => {
+    if (path === '/api/v1/auth/csrf') return Response.json({});
+    if (path === base + '?scope=OWNED') return Response.json(page([
+      { id: 'course', title: 'Демо Математика' }, { id: 'other-course', title: 'Другой курс' },
+    ]));
+    if (path === base + '/course/students' || path === base + '/course/students?limit=100') return Response.json(firstPage);
+    if (path === base + '/course/students?limit=100&cursor=next') return Response.json(page([retained]));
+    if (path === base + '/other-course/students?limit=100') return Response.json(page([excluded, other]));
+    if (path === homework + '/publication-preview' || path === homework + '/publish') {
+      expect(JSON.parse(String(options?.body))).toMatchObject({ courseIds: [], studentIds: ['other', 'retained'] });
+      return Response.json(path.endsWith('/publish') ? { id: 'issued', recipientCount: 2 } : {
+        recipientCount: 2, eligibleCount: 2, blockedStudents: [], alreadyAssignedStudents: [], invalidCourseIds: [], ineligibleStudentIds: [],
+      });
+    }
+    throw new Error(`Unexpected request ${path}`);
+  });
+  vi.stubGlobal('fetch', fetch);
+  const published = vi.fn();
+  const user = userEvent.setup();
+  render(<HomeworkPublication draft={{ id: 'draft', teacherId: 'teacher', title: 'Математика', description: null, subjectId: 1,
+    revision: 1, taskCount: 1, maxScore: 1, publishable: true, items: null }} published={published} />);
+  const course = await screen.findByRole('checkbox', { name: 'Демо Математика' });
+  await user.click(course);
+  await user.click(screen.getByRole('checkbox', { name: 'Другой курс' }));
+  await user.click(screen.getByRole('button', { name: 'Ученики курса «Демо Математика»' }));
+  await user.click(await screen.findByRole('checkbox', { name: 'Иван' }));
+  await waitFor(() => expect(course).toBePartiallyChecked());
+  expect(screen.getByRole('checkbox', { name: 'Иван' })).not.toBeChecked();
+  await user.type(screen.getByLabelText('Дата сдачи'), '25122099');
+  fireEvent.change(screen.getByLabelText('Время сдачи (местное)'), { target: { value: '18:00' } });
+  await user.click(screen.getByRole('button', { name: 'Опубликовать' }));
+  await waitFor(() => expect(published).toHaveBeenCalledWith({ id: 'issued', recipientCount: 2 }));
+});
+
 const workItem: WorkItem = {
   id: 'item', position: 1, statement: task.statement, maxScore: 4, answerType: 'NUMBER', answerConfig: {},
   images: [], attachments: [], answer: { body: null, revision: 0, updatedAt: null }, result: null,
 };
 
-it('publishes a filled exam position with a compatible scale and attempt duration', async () => {
+it('can still publish an existing structured exam draft with its grading scale', async () => {
   document.cookie = 'XSRF-TOKEN=test-csrf; path=/';
   const exam = { id: 'exam', year: 2027, examTypeId: 1 };
   const layout = { id: 'structure', version: 1, durationMinutes: 12, maxScore: 2,
@@ -87,19 +142,9 @@ it('publishes a filled exam position with a compatible scale and attempt duratio
     if (path === root + '/subjects') return Response.json([subject]);
     if (path === root + '/tasks/variants') return Response.json([]);
     if (path === root + '/tasks?scope=AVAILABLE') return Response.json(page([]));
-    if (path === root + '/exam-types?subjectId=1') return Response.json([{ id: 1, name: 'ЕГЭ', subjectId: 1 }]);
-    if (path === root + '/exams') return Response.json(page([exam]));
-    if (path === root + '/exams/exam/structures') return Response.json(page([layout]));
     if (path === root + '/exams/exam/structures/structure') return Response.json(layout);
     if (path === root + '/exams/exam/structures/structure/scales') return Response.json([{ id: 'scale', name: 'Шкала ЕГЭ', version: 1 }]);
-    if (path === root + '/tasks?scope=AVAILABLE&subjectId=1&limit=10&examStructureVersionId=structure&position=1')
-      return Response.json(page([task]));
-    if (path === root + '/assignment-templates' && options?.method === 'GET') return Response.json(page([]));
-    if (path === root + '/assignment-templates' && options?.method === 'POST') {
-      expect(JSON.parse(String(options.body))).toMatchObject({ examStructureVersionId: 'structure',
-        items: [{ taskVersionId: 'v1', examPositionId: 'slot', position: 1, maxScore: 2 }] });
-      return Response.json(draft, { status: 201 });
-    }
+    if (path === root + '/assignment-templates') return Response.json(page([draft]));
     if (path === root + '/assignment-templates/exam-draft') return Response.json(draft);
     if (path === '/education-api/data/courses?scope=OWNED') return Response.json(page([{ id: 'course', title: 'Курс ЕГЭ' }]));
     if (path === root + '/assignment-templates/exam-draft/publication-preview') return Response.json({
@@ -118,21 +163,102 @@ it('publishes a filled exam position with a compatible scale and attempt duratio
   const user = userEvent.setup();
   render(<Assignments user={teacher} />);
   await user.click(screen.getByRole('button', { name: 'Домашние задания' }));
-  await user.click(screen.getByRole('button', { name: 'Новый пробник' }));
-  await user.type(await screen.findByLabelText('Название'), draft.title);
-  await user.click(await screen.findByRole('button', { name: 'ЕГЭ · 2027' }));
-  await user.click(await screen.findByRole('button', { name: /Версия 1/ }));
-  await user.click(screen.getByText('Добавить задачи из банка'));
-  await user.click(await screen.findByRole('button', { name: 'Добавить задачу' }));
-  await user.click(screen.getByRole('button', { name: 'Сохранить черновик' }));
-  await user.click(await screen.findByRole('button', { name: 'Выдать вариант' }));
+  expect(screen.queryByRole('button', { name: 'Новый экзамен' })).not.toBeInTheDocument();
+  await user.click(await screen.findByRole('button', { name: 'Открыть «Пробный ЕГЭ»' }));
+  await user.click(await screen.findByRole('button', { name: 'Выдать экзамен' }));
   await user.click(await screen.findByRole('checkbox', { name: 'Курс ЕГЭ' }));
   await user.type(screen.getByLabelText('Длительность попытки, мин.'), '15');
-  fireEvent.change(screen.getByLabelText('Срок сдачи по местному времени'), { target: { value: '2099-12-25T18:00' } });
-  await user.click(screen.getByRole('button', { name: 'Проверить получателей' }));
-  await screen.findByText('Найдено получателей: 1. Можно выдать: 1.');
+  await user.type(screen.getByLabelText('Дата сдачи'), '25122099');
+  fireEvent.change(screen.getByLabelText('Время сдачи (местное)'), { target: { value: '18:00' } });
   await user.click(screen.getByRole('button', { name: 'Опубликовать' }));
   await screen.findByText('Пробный экзамен · 15 мин. с начала попытки');
+});
+
+it('lets an administrator create an exam with individual tasks and a whole topic across pages', async () => {
+  document.cookie = 'XSRF-TOKEN=test-csrf; path=/';
+  const admin: Profile = { ...teacher, roles: ['ADMIN'] };
+  const topic = { id: 7, name: 'Системы', subjectId: 1, isActive: true };
+  const second = { ...task, id: 'second', versionId: 'v2', statement: 'Вторая задача' };
+  const third = { ...task, id: 'third', versionId: 'v3', statement: 'Третья задача' };
+  const fetch = vi.fn(async (path: string, options?: RequestInit) => {
+    if (path === '/api/v1/auth/csrf') return Response.json({});
+    if (path === root + '/subjects') return Response.json([subject]);
+    if (path.startsWith(root + '/exam-types')) return Response.json([]);
+    if (path === root + '/exams') return Response.json(page([]));
+    if (path === root + '/tasks/variants') return Response.json([]);
+    if (path === root + '/tasks?scope=AVAILABLE') return Response.json(page([]));
+    if (path.startsWith(root + '/topics?')) return Response.json(page([topic]));
+    if (path.startsWith(root + '/tasks?')) {
+      const filter = new URL(path, 'http://localhost').searchParams;
+      if (filter.has('cursor')) return Response.json(page([third]));
+      if (filter.get('limit') === '50') return Response.json({ items: [task, second], nextCursor: 'next', hasMore: true });
+      return Response.json(page(filter.has('topicIds') ? [task, second] : [task]));
+    }
+    if (path === root + '/assignment-templates' && options?.method === 'POST') {
+      const draft = JSON.parse(String(options.body));
+      expect(draft.examStructureVersionId).toBeUndefined();
+      expect(draft).toMatchObject({ title: 'Пробный', durationMinutes: 60, items: [
+        { taskVersionId: 'v1', position: 1 }, { taskVersionId: 'v2', position: 2 }, { taskVersionId: 'v3', position: 3 },
+      ] });
+      return Response.json({ ...draft, id: 'custom-exam', teacherId: admin.id, publishable: true, revision: 1 });
+    }
+    if (path === root + '/assignment-templates/custom-exam') return Response.json({
+      id: 'custom-exam', teacherId: admin.id, durationMinutes: 60, publishable: true, revision: 1, items: [],
+    });
+    if (path === '/education-api/data/courses?scope=OWNED') return Response.json(page([]));
+    throw new Error(`Unexpected request ${path}`);
+  });
+  vi.stubGlobal('fetch', fetch);
+  const user = userEvent.setup();
+  render(<Assignments user={admin} />);
+  await user.click(screen.getByRole('button', { name: 'Экзамены и темы' }));
+  await user.click(await screen.findByRole('button', { name: 'Новый экзамен' }));
+  expect(screen.queryByLabelText('Предмет')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Тип экзамена')).not.toBeInTheDocument();
+  await user.type(await screen.findByLabelText('Название'), 'Пробный');
+  await user.click(await screen.findByRole('button', { name: 'Добавить задачу' }));
+  await user.click(screen.getByText('Темы', { selector: 'summary' }));
+  await user.click(await screen.findByRole('checkbox', { name: 'Системы' }));
+  await user.click(screen.getByRole('button', { name: 'Добавить всю тему' }));
+  await screen.findByLabelText('Баллы за задачу 3');
+  await user.click(screen.getByRole('button', { name: 'Сохранить и выдать' }));
+  await screen.findByRole('heading', { name: 'Выдать экзамен' });
+});
+
+it('renders a Math100 system of equations with a repeated array preamble', () => {
+  const { container } = render(<TaskText text={'Решите систему `\\(\\left\\{\\begin{array}{*{20}{c}}{x + y = 2} \\\\ {x - y = 1}\\end{array}\\right.\\)`'} />);
+  expect(container.querySelector('.katex')).toBeInTheDocument();
+  expect(container.querySelector('.katex-error')).toBeNull();
+});
+
+it('adds an existing imported task to a topic without changing its answer', async () => {
+  document.cookie = 'XSRF-TOKEN=test-csrf; path=/';
+  const topic = { id: 7, name: 'Системы', subjectId: 1, isActive: true };
+  const imported = { ...task, origin: 'IMPORTED', topics: [{ id: 5, name: 'Алгебра' }] };
+  const fetch = vi.fn(async (path: string, options?: RequestInit) => {
+    if (path === '/api/v1/auth/csrf') return Response.json({});
+    if (path === root + '/subjects') return Response.json([subject]);
+    if (path === root + '/exam-types') return Response.json([]);
+    if (path === root + '/exams' || path.endsWith('/variants') || path.endsWith('scope=AVAILABLE')) return Response.json(page([]));
+    if (path === root + '/topics') return Response.json(page([topic]));
+    if (path.startsWith(root + '/tasks?scope=IMPORTED')) return Response.json(page([imported]));
+    if (path === root + '/tasks/task' && options?.method === 'GET') return Response.json(imported);
+    if (path === root + '/tasks/task' && options?.method === 'PUT') {
+      expect(JSON.parse(String(options.body))).toMatchObject({
+        topicIds: [5, 7], statement: task.statement, correctAnswer: task.correctAnswer, expectedVersionId: 'v1',
+      });
+      return Response.json({ id: task.id, versionId: 'new-version' }, { status: 201 });
+    }
+    throw new Error(`Unexpected request ${path}`);
+  });
+  vi.stubGlobal('fetch', fetch);
+  const user = userEvent.setup();
+  render(<Assignments user={{ ...teacher, roles: ['ADMIN'] }} />);
+  await user.click(screen.getByRole('button', { name: 'Экзамены и темы' }));
+  await user.click(await screen.findByRole('button', { name: 'Темы' }));
+  await user.click(await screen.findByRole('button', { name: 'Добавить задачи' }));
+  await user.click(await screen.findByRole('button', { name: 'Добавить' }));
+  expect(await screen.findByRole('button', { name: 'В теме' })).toBeDisabled();
 });
 
 it('reveals exam tasks after starting the timer and autosaves an answer', async () => {
@@ -226,8 +352,12 @@ it('lets the teacher enter a manual score and publish a review with the latest r
   render(<ReviewHomework id="work" />);
   await user.click(await screen.findByRole('button', { name: 'Начать проверку' }));
   expect(await screen.findByRole('button', { name: 'Опубликовать результат' })).toBeDisabled();
-  await user.type(screen.getByLabelText('Баллы за задачу 1'), '3');
-  await user.type(screen.getByLabelText('Комментарий к задаче 1'), 'Верный ход');
+  const score = screen.getByRole('textbox', { name: 'Баллы' });
+  expect(score).not.toHaveAttribute('placeholder');
+  await user.type(score, '3');
+  fireEvent.wheel(score, { deltaY: 100 });
+  expect(score).toHaveValue('3');
+  await user.type(screen.getByLabelText('Комментарий'), 'Верный ход');
   await user.click(screen.getByRole('button', { name: 'Опубликовать результат' }));
   await screen.findByText('Результат опубликован.');
   expect(screen.getByText(/Итог: 3 из 4/)).toBeInTheDocument();
@@ -241,9 +371,18 @@ it('renders task Markdown with scoped image links and ignores external images', 
   expect(screen.queryByRole('img', { name: 'Внешнее' })).not.toBeInTheDocument();
 });
 
+it('renders the original Larin problem image in a bank preview without exposing noisy PDF text', () => {
+  const imageId = 'fe5004c9-22db-4a56-ab6b-741bfae25a68';
+  render(<TaskText text={`Ларин · ЕГЭ 2027 · вариант №555 · задание 9\n\n![Повреждённые символы PDF](attachment:${imageId})`}
+    taskVersion={{ id: task.id, versionId: task.versionId }} />);
+  expect(screen.getByRole('img', { name: 'Условие задания Ларина' }))
+    .toHaveAttribute('src', root + '/tasks/task/versions/v1/images/' + imageId + '/content');
+  expect(screen.queryByText('Повреждённые символы PDF')).not.toBeInTheDocument();
+});
+
 it('renders imported LaTeX in both the bank preview and the full task', async () => {
   const statement = 'Вычислите `\\(\\frac{3}{2}\\)` и $x^2$.\n\n$$\n\\sqrt{4}\n$$';
-  const imported = { ...task, statement, origin: 'IMPORTED', source: { code: 'MATH100', externalKey: 'math100:algebra10-11:2_2:1' } };
+  const imported = { ...task, teacherId: null, statement, origin: 'IMPORTED', source: { code: 'MATH100', externalKey: 'math100:algebra10-11:2_2:1' } };
   vi.stubGlobal('fetch', vi.fn(async (path: string) => {
     if (path === root + '/subjects') return Response.json([subject]);
     if (path === root + '/tasks/variants') return Response.json([]);
@@ -251,7 +390,7 @@ it('renders imported LaTeX in both the bank preview and the full task', async ()
     if (path === root + '/tasks/task') return Response.json(imported);
     throw new Error(`Unexpected request ${path}`);
   }));
-  const { container } = render(<Assignments user={{ ...teacher, roles: ['STUDENT'] }} />);
+  const { container } = render(<Assignments user={teacher} />);
 
   await screen.findByRole('button', { name: 'Открыть' });
   const preview = container.querySelector('.edu-task-preview');
@@ -391,61 +530,30 @@ it('lets a teacher save a task with the typed answer payload', async () => {
     answerConfig: {}, correctAnswer: { acceptedAnswers: ['4'] }, maxScore: 1 });
 });
 
-it('shows students the task without editing or history controls', async () => {
-  document.cookie = 'XSRF-TOKEN=test-csrf; path=/';
-  vi.stubGlobal('fetch', vi.fn(async (path: string, options?: RequestInit) => {
-    if (path === root + '/subjects') return Response.json([subject]);
-    if (path === '/api/v1/auth/csrf') return Response.json({});
-    if (path === root + '/tasks/variants') return Response.json([]);
-    if (path === root + '/tasks?scope=AVAILABLE') return Response.json(page([{ ...task, origin: 'IMPORTED' }]));
-    if (path === root + '/tasks/task') return Response.json({ ...task, origin: 'IMPORTED', explanation: 'Черновик решения' });
-    if (path === root + '/tasks/task/solve') {
-      expect(JSON.parse(String(options?.body))).toEqual({ versionId: 'v1', answer: { value: '4' } });
-      return Response.json({ score: 1, maximum: 1 });
-    }
-    throw new Error(`Unexpected request ${path}`);
-  }));
-  render(<Assignments user={{ ...teacher, roles: ['STUDENT'] }} />);
-  await userEvent.click(await screen.findByRole('button', { name: 'Открыть' }));
-  await waitFor(() => expect(screen.getByText('Задача · версия 1')).toBeVisible());
-  expect(screen.queryByRole('button', { name: 'Редактировать' })).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'История версий' })).not.toBeInTheDocument();
-  expect(screen.queryByText('Правильный ответ')).not.toBeInTheDocument();
-  expect(screen.queryByText('Черновик решения')).not.toBeInTheDocument();
-  await userEvent.type(screen.getByLabelText('Ответ'), '4');
-  await userEvent.click(screen.getByRole('button', { name: 'Сдать ответ' }));
-  expect(await screen.findByText('Верно. Баллы 1 из 1.')).toBeVisible();
-});
-
-it('sends an administrator grading scale for the selected exam structure', async () => {
-  document.cookie = 'XSRF-TOKEN=test-csrf; path=/';
-  const exam = { id: 'exam', examTypeId: 1, year: 2026, currentStructureVersionId: 'layout' };
-  const structure = { id: 'layout', version: 1, maxScore: 2, durationMinutes: 45, positions: [] };
-  const type = { id: 1, subjectId: 1, code: 'OGE', name: 'ОГЭ' };
-  const fetch = vi.fn(async (path: string, options?: RequestInit) => {
-    if (path === root + '/subjects') return Response.json([subject]);
-    if (path === root + '/tasks/variants') return Response.json([]);
-    if (path === root + '/tasks?scope=AVAILABLE') return Response.json(page([]));
-    if (path === root + '/exam-types') return Response.json([type]);
-    if (path === root + '/exams') return Response.json(page([exam]));
-    if (path === root + '/exams/exam') return Response.json({ ...exam, structure });
-    if (path === '/api/v1/auth/csrf') return Response.json({});
-    if (path === root + '/exams/exam/scales') return Response.json(options?.method === 'POST' ? { id: 'scale' } : []);
+it('only lists assigned works for a student and opens a reviewed zero-score result', async () => {
+  const work: StudentWork = {
+    id: 'checked', title: 'Проверенная работа', status: 'REVIEWED', dueAt: '2026-12-12T15:00:00Z',
+    teacher: { id: 'teacher', displayName: 'Анна' }, taskCount: 1, maxScore: 4, finalScore: 0,
+    automaticScore: 0, comment: null, teacherComment: 'Повтори формулу.', canStart: false, canEdit: false, canSubmit: false, items: [],
+  };
+  const fetch = vi.fn(async (path: string) => {
+    if (path === root + '/submissions/my') return Response.json(page([work,
+      { ...work, id: 'pending', title: 'Сданная работа', status: 'SUBMITTED', finalScore: null },
+      { ...work, id: 'new', title: 'Новая работа', status: 'NOT_STARTED', finalScore: null },
+    ]));
+    if (path === root + '/submissions/checked') return Response.json(work);
     throw new Error(`Unexpected request ${path}`);
   });
   vi.stubGlobal('fetch', fetch);
-  const user = userEvent.setup();
-  render(<Assignments user={{ ...teacher, roles: ['ADMIN'] }} />);
-  await user.click(await screen.findByRole('button', { name: 'Экзамены и темы' }));
-  await user.click(await screen.findByRole('button', { name: 'ОГЭ · 2026' }));
-  await user.click(await screen.findByRole('button', { name: 'Новая шкала' }));
-  const dialog = within(screen.getByRole('dialog'));
-  await user.type(dialog.getByLabelText('Название шкалы'), 'Основная');
-  await user.type(dialog.getByLabelText('Оценки для первичных баллов от 0 до 2'), '2, 3, 5');
-  await user.click(dialog.getByRole('button', { name: 'Сохранить шкалу' }));
-  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-  const post = fetch.mock.calls.find(([path, options]) => path.endsWith('/scales') && options?.method === 'POST')?.[1];
-  expect(JSON.parse(String(post?.body))).toEqual({ name: 'Основная', structureVersionId: 'layout', values: [
-    { primaryScore: 0, schoolMark: 2 }, { primaryScore: 1, schoolMark: 3 }, { primaryScore: 2, schoolMark: 5 },
-  ] });
+  render(<Assignments user={{ ...teacher, roles: ['STUDENT'] }} />);
+  expect(await screen.findByText('Проверено')).toBeVisible();
+  expect(screen.getByText('На проверке')).toBeVisible();
+  expect(screen.getByText('Не начато')).toBeVisible();
+  expect(screen.getByText('0 из 4 баллов')).toBeVisible();
+  for (const name of ['Банк задач', 'Экзамены и темы', 'Мне выданы']) {
+    expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+  }
+  await userEvent.click(screen.getByRole('button', { name: 'Открыть «Проверенная работа»' }));
+  expect(await screen.findByText('Итог: 0 из 4 баллов.')).toBeVisible();
+  expect(fetch.mock.calls.map(([path]) => path)).toEqual([root + '/submissions/my', root + '/submissions/checked']);
 });

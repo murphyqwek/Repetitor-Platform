@@ -44,7 +44,7 @@ public class TaskBank {
     }
 
     public Receipt create(Write input, CurrentUser actor) {
-        require(actor, Role.TEACHER);
+        requireTeachingRole(actor);
         if (!relations.subjectExists(input.subjectId())) throw invalid("Unknown subject");
         var task = tasks.saveAndFlush(new BankTask(actor.id(), input.subjectId(), null, clock.instant()));
         return write(task, 1, null, input, actor).receipt();
@@ -141,7 +141,7 @@ public class TaskBank {
     }
 
     public Receipt copy(UUID id, Copy input, CurrentUser actor) {
-        require(actor, Role.TEACHER);
+        requireTeachingRole(actor);
         BankTask source = task(id, true);
         available(source);
         if (!source.imported()) throw missing();
@@ -213,6 +213,10 @@ public class TaskBank {
     static void manage(BankTask task, CurrentUser user) {
         if (!user.roles().contains(Role.ADMIN) && !(user.roles().contains(Role.TEACHER) && user.id().equals(task.teacherId)))
             throw missing();
+    }
+
+    private static void requireTeachingRole(CurrentUser user) {
+        if (!user.roles().contains(Role.ADMIN)) require(user, Role.TEACHER);
     }
 
     static void require(CurrentUser user, Role role) {

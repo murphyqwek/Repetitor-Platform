@@ -39,7 +39,7 @@ class BankReadRepository {
         if (filter.scope() == Scope.OWNED) add(query, args, "t.teacher_id=:owner", "owner",
                 filter.teacherId() == null ? actor : filter.teacherId());
         if (filter.scope() == Scope.IMPORTED || (!admin && !teacher)) query.append(" and t.source_id is not null");
-        if (filter.scope() == Scope.AVAILABLE && teacher && !admin)
+        if (filter.scope() == Scope.AVAILABLE && (teacher || admin))
             add(query, args, "(t.source_id is not null or t.teacher_id=:owner)", "owner", actor);
         if (filter.teacherId() != null) add(query, args, "t.teacher_id=:teacher", "teacher", filter.teacherId());
         add(query, args, "t.subject_id=:subject", "subject", filter.subjectId());

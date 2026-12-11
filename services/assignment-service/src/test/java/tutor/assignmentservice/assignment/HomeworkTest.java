@@ -64,6 +64,36 @@ class HomeworkTest {
     private final HttpClient http = HttpClient.newHttpClient();
 
     @Test
+    void adminPublishesCustomTimedExamWithoutTemplateOrScale() throws Exception {
+        UUID admin = UUID.randomUUID(), student = UUID.randomUUID(), course = UUID.randomUUID();
+        when(identity.user(admin)).thenReturn(user(admin, Role.ADMIN));
+        when(identity.user(student)).thenReturn(user(student, Role.STUDENT));
+        when(identity.batch(List.of(student))).thenReturn(new IdentityClient.Batch(List.of(user(student, Role.STUDENT)), List.of()));
+        when(education.resolve(admin, Set.of(course), Set.of())).thenReturn(new EducationClient.Snapshot(Instant.now(),
+                List.of(new EducationClient.Course(course, "Математика")),
+                List.of(new EducationClient.Recipient(student, List.of(course), false)), List.of(), List.of()));
+        var task = checked(201, "POST", "/tasks", admin, Role.ADMIN, Map.of(
+                "subjectId", 1, "statement", "2 + 2", "answerType", "NUMBER",
+                "correctAnswer", Map.of("acceptedAnswers", List.of("4")), "maxScore", 1), null);
+        var draft = checked(201, "POST", "/assignment-templates", admin, Role.ADMIN, Map.of(
+                "title", "Экзамен", "subjectId", 1, "durationMinutes", 45,
+                "items", List.of(Map.of("taskVersionId", task.get("versionId").asString(), "position", 1, "maxScore", 1))), null);
+        assertThat(draft.path("durationMinutes").asInt()).isEqualTo(45);
+        String path = "/assignment-templates/" + draft.get("id").asString() + "/publish";
+        var publication = new java.util.HashMap<String, Object>(Map.of(
+                "title", "Экзамен", "expectedRevision", 1, "mode", "EXAM", "courseIds", List.of(course), "studentIds", List.of()));
+        publication.put("dueAt", "+202222-12-12T19:40:00Z");
+        checked(422, "POST", path, admin, Role.ADMIN, publication, "too-far");
+        publication.put("dueAt", Instant.now().plus(3, ChronoUnit.DAYS).toString());
+        var receipt = checked(201, "POST", path, admin, Role.ADMIN, publication, "custom-exam");
+        assertThat(receipt.path("recipientCount").asInt()).isOne();
+        var published = checked(200, "GET", "/assignments/" + receipt.get("id").asString(), admin, Role.ADMIN, null, null);
+        assertThat(published.path("mode").asString()).isEqualTo("EXAM");
+        assertThat(published.path("durationMinutes").asInt()).isEqualTo(45);
+        assertThat(published.path("scaleVersionId").isNull()).isTrue();
+    }
+
+    @Test
     void createsPublishesAndRetainsPinnedHomeworkForOnlyItsRecipients() throws Exception {
         UUID teacher = TestJwt.USER;
         UUID student = UUID.randomUUID();

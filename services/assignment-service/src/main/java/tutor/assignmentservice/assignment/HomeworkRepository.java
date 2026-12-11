@@ -108,15 +108,17 @@ class HomeworkRepository {
 
     void insertDraft(UUID id, UUID teacher, DraftInput input, Instant now) {
         jdbc.update("""
-                insert into assignment_template(id,teacher_id,subject_id,title,description,revision,created_at,updated_at,exam_structure_version_id)
-                values (?,?,?,?,?,1,?,?,?)
-                """, id, teacher, input.subjectId(), input.title().strip(), input.description(), time(now), time(now), input.examStructureVersionId());
+                insert into assignment_template(id,teacher_id,subject_id,title,description,revision,created_at,updated_at,exam_structure_version_id,duration_minutes)
+                values (?,?,?,?,?,1,?,?,?,?)
+                """, id, teacher, input.subjectId(), input.title().strip(), input.description(), time(now), time(now),
+                input.examStructureVersionId(), input.durationMinutes());
     }
 
     void updateDraft(UUID id, DraftInput input, Instant now) {
         jdbc.update("""
-                update assignment_template set subject_id=?,title=?,description=?,revision=revision+1,updated_at=?,exam_structure_version_id=? where id=?
-                """, input.subjectId(), input.title().strip(), input.description(), time(now), input.examStructureVersionId(), id);
+                update assignment_template set subject_id=?,title=?,description=?,revision=revision+1,updated_at=?,
+                    exam_structure_version_id=?,duration_minutes=? where id=?
+                """, input.subjectId(), input.title().strip(), input.description(), time(now), input.examStructureVersionId(), input.durationMinutes(), id);
     }
 
     void replaceItems(UUID id, List<ItemInput> items, Map<UUID, Candidate> candidates) {
@@ -234,7 +236,8 @@ class HomeworkRepository {
         return new Draft(id(r, "id"), id(r, "teacher_id"), r.getInt("subject_id"), r.getString("title"),
                 r.getString("description"), r.getInt("revision"), id(r, "exam_structure_version_id"), id(r, "exam_definition_id"),
                 r.getInt("task_count"), r.getInt("max_score"),
-                r.getBoolean("publishable"), instant(r, "created_at"), instant(r, "updated_at"), null);
+                r.getBoolean("publishable"), instant(r, "created_at"), instant(r, "updated_at"), null,
+                r.getObject("duration_minutes", Integer.class));
     }
 
     private static Published publishedRow(ResultSet r, int n) throws SQLException {
