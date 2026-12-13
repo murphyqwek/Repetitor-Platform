@@ -1,5 +1,6 @@
 package tutor.identityservice.controller;
 
+import lombok.RequiredArgsConstructor;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -12,14 +13,10 @@ import tutor.identityservice.repository.AppUserRepository;
 import tutor.identityservice.repository.UserRoleRepository;
 
 @RestController
+@RequiredArgsConstructor
 public class NotificationUserController {
     private final AppUserRepository users;
     private final UserRoleRepository roles;
-
-    public NotificationUserController(AppUserRepository users, UserRoleRepository roles) {
-        this.users = users;
-        this.roles = roles;
-    }
 
     public record Status(UUID id, boolean blocked) {}
     public record AdministratorPage(List<UUID> userIds, UUID nextCursor) {}

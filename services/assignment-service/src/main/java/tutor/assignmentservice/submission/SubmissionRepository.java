@@ -1,5 +1,6 @@
 package tutor.assignmentservice.submission;
 
+import lombok.RequiredArgsConstructor;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -21,6 +22,7 @@ import tutor.assignmentservice.exam.ExamScoreConverter.Score;
 import static tutor.assignmentservice.submission.SubmissionDtos.*;
 
 @Repository
+@RequiredArgsConstructor
 class SubmissionRepository {
     private static final String WORK = """
             select s.*,a.title,a.teacher_id,a.teacher_name,a.comment,a.due_at,a.reveal_policy,a.task_count,a.max_score,
@@ -60,12 +62,6 @@ class SubmissionRepository {
     private final JdbcTemplate db;
     private final NamedParameterJdbcTemplate named;
     private final ObjectMapper json;
-
-    SubmissionRepository(JdbcTemplate db, NamedParameterJdbcTemplate named, ObjectMapper json) {
-        this.db = db;
-        this.named = named;
-        this.json = json;
-    }
 
     Optional<Row> find(UUID id, boolean lock) {
         return first(db.query(WORK + " where s.id=?" + (lock ? " for update of s" : ""), SubmissionRepository::row, id));

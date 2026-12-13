@@ -1,5 +1,6 @@
 package tutor.educationservice.material;
 
+import lombok.RequiredArgsConstructor;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
@@ -9,13 +10,12 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 @Repository
+@RequiredArgsConstructor
 class MaterialRepository {
     record Folder(MaterialFolder dto, UUID owner, String state) {}
     record File(MaterialFile dto, UUID owner, String key, String state) {}
 
     private final JdbcTemplate jdbc;
-
-    MaterialRepository(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
     void lockLibrary(UUID owner) {
         jdbc.query("select pg_advisory_xact_lock(hashtextextended(?::text, 105))", row -> {}, owner);

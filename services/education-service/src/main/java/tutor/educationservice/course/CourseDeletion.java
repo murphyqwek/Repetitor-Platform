@@ -1,5 +1,6 @@
 package tutor.educationservice.course;
 
+import lombok.RequiredArgsConstructor;
 import java.util.UUID;
 import java.util.function.Consumer;
 import org.springframework.context.ApplicationEventPublisher;
@@ -9,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 import tutor.educationservice.cleanup.*;
 
 @Service
+@RequiredArgsConstructor
 public class CourseDeletion implements CleanupHandler {
     public record Started(UUID courseId) {}
 
@@ -16,13 +18,6 @@ public class CourseDeletion implements CleanupHandler {
     private final CleanupJobs jobs;
     private final JdbcTemplate jdbc;
     private final ApplicationEventPublisher events;
-
-    public CourseDeletion(CourseService courses, CleanupJobs jobs, JdbcTemplate jdbc, ApplicationEventPublisher events) {
-        this.courses = courses;
-        this.jobs = jobs;
-        this.jdbc = jdbc;
-        this.events = events;
-    }
 
     @Transactional
     public DeletionReceipt start(UUID id) {

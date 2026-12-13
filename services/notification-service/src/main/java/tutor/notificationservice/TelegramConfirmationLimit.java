@@ -1,5 +1,6 @@
 package tutor.notificationservice;
 
+import lombok.RequiredArgsConstructor;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -7,14 +8,11 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
 @Component
+@RequiredArgsConstructor
 class TelegramConfirmationLimit {
     private final Clock clock;
     private Instant resetAt = Instant.MIN;
     private int attempts;
-
-    TelegramConfirmationLimit(Clock clock) {
-        this.clock = clock;
-    }
 
     synchronized void take() {
         Instant now = clock.instant();

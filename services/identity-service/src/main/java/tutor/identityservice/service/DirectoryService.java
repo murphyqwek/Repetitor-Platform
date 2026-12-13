@@ -24,12 +24,14 @@ public class DirectoryService {
 
     public User lookup(UUID id) {
         var user = users.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Пользователь не найден"));
-        var userRoles = roles.findAllById_UserId(id).stream().map(role -> role.getId().getRole()).collect(Collectors.toSet());
-        return new User(user.getId(), user.getFirstName(), user.getSurname(), user.getPatronymic(), userRoles, user.isBlocked());
+        var userRoles = roles.rolesOf(id);
+        return new User(user.getId(), user.getFirstName(), user.getSurname(), user.getPatronymic(), userRoles, user.isBlocked(),
+                userRoles.contains(Role.STUDENT) ? links.findAllById_StudentIdIn(List.of(id)).stream()
+                        .map(link -> link.getId().getParentId()).collect(Collectors.toSet()) : Set.of());
     }
 
     public Result search(Role type, String fio, int limit, String cursor) {
-        if (type != Role.STUDENT && type != Role.PARENT) throw invalidCursor();
+        if (type == null) throw invalidCursor();
         fio = fio.strip().toLowerCase(Locale.ROOT);
         var after = cursor == null ? null : decode(cursor, type, fio);
         var users = directory.search(type.name(), fio, after == null, after == null ? "" : after.surname(),
@@ -41,11 +43,8 @@ public class DirectoryService {
         var parents = type == Role.STUDENT && !ids.isEmpty() ? links.findAllById_StudentIdIn(ids).stream()
                 .collect(Collectors.groupingBy(l -> l.getId().getStudentId(),
                         Collectors.mapping(l -> name(l.getParent()), Collectors.toList()))) : Map.<UUID, List<Name>>of();
-        var userRoles = ids.isEmpty() ? Map.<UUID, Set<Role>>of() : roles.findAllById_UserIdIn(ids).stream()
-                .collect(Collectors.groupingBy(r -> r.getId().getUserId(),
-                        Collectors.mapping(r -> r.getId().getRole(), Collectors.toSet())));
-        var grades = new HashMap<UUID, Short>();
-        if (type == Role.STUDENT) profiles.findAllById(ids).forEach(p -> grades.put(p.getUserId(), p.getSchoolGrade()));
+        var userRoles = roles.rolesByUser(ids);
+        var grades = type == Role.STUDENT ? profiles.gradesByStudent(ids) : Map.<UUID, Short>of();
         var content = page.stream().map(u -> new Entry(u.getId(), u.getFirstName(), u.getSurname(), u.getPatronymic(),
                 u.isBlocked(), userRoles.getOrDefault(u.getId(), Set.of()), grades.get(u.getId()),
                 parents.getOrDefault(u.getId(), List.of()))).toList();
@@ -53,7 +52,7 @@ public class DirectoryService {
     }
 
     public record Name(UUID id, String firstName, String surname, String patronymic) {}
-    public record User(UUID id, String firstName, String surname, String patronymic, Set<Role> roles, boolean blocked) {}
+    public record User(UUID id, String firstName, String surname, String patronymic, Set<Role> roles, boolean blocked, Set<UUID> parentIds) {}
     public record Entry(UUID id, String firstName, String surname, String patronymic, boolean blocked,
                         Set<Role> roles, Short grade, List<Name> parents) {}
     public record Result(List<Entry> content, int limit, boolean hasNext, String nextCursor) {}

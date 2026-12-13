@@ -61,13 +61,13 @@ export function HomeworkEditor({ draft, bankOwner, exam, saved }: {
       for (const task of page.items) {
         if (selected.has(task.id)) continue;
         selected.add(task.id);
-        if (selected.size > 100) throw new Error('В работе может быть до 100 задач. Выберите отдельные задачи из темы.');
+        if (selected.size > 100) throw new Error('В работе может быть до 100 заданий. Выберите отдельные задания из темы.');
         extra.push({ id: task.versionId, taskId: task.id, taskVersionId: task.versionId, position: 0,
           statement: task.statement, maxScore: task.maxScore });
       }
       cursor = page.nextCursor ?? undefined;
     } while (cursor);
-    if (!extra.length) throw new Error('В теме нет новых доступных задач.');
+    if (!extra.length) throw new Error('В теме нет новых доступных заданий.');
     setItems([...items, ...extra]);
   }
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -97,27 +97,27 @@ export function HomeworkEditor({ draft, bankOwner, exam, saved }: {
       <Feedback message={originalStructure.error} />
       {layout && <p>Структура версии {layout.version} · Заполнено {items.length} из {layout.positions.length} позиций</p>}
     </>}
-    <h3>Задачи</h3>
+    <h3>Задания</h3>
     {items.map((item, index) => <div className="edu-row" key={item.id}>
       <div className="edu-grow">
-        <strong>Задача {structured ? item.position : index + 1}{structured && ` · Баллы: ${item.maxScore}`}</strong>
+        <strong>Задание {structured ? item.position : index + 1}{structured && ` · Баллы: ${item.maxScore}`}</strong>
         <div className="edu-task-preview"><TaskText text={item.statement} taskVersion={{ id: item.taskId, versionId: item.taskVersionId }} /></div>
-        {item.taskDeleted && <small>Задача удалена из банка. Уберите её из черновика.</small>}
+        {item.taskDeleted && <small>Задание удалено из банка. Уберите его из черновика.</small>}
         {!item.taskDeleted && item.newerVersionAvailable && <small>В банке есть новая версия.</small>}
       </div>
-      {!structured && <Field label={`Баллы за задачу ${index + 1}`}><input type="number" min={1} max={100} required value={item.maxScore || ''}
+      {!structured && <Field label={`Баллы за задание ${index + 1}`}><input type="number" min={1} max={100} required value={item.maxScore || ''}
         onChange={event => setItems(items.map(row => row.id === item.id ? { ...row, maxScore: Number(event.target.value) } : row))} /></Field>}
       <div className="edu-inline">
-        {!structured && <><button type="button" className="edu-button" disabled={index === 0} aria-label={`Поднять задачу ${index + 1}`}
+        {!structured && <><button type="button" className="edu-button" disabled={index === 0} aria-label={`Поднять задание ${index + 1}`}
           onClick={() => move(index, -1)}>↑</button>
-        <button type="button" className="edu-button" disabled={index === items.length - 1} aria-label={`Опустить задачу ${index + 1}`}
+        <button type="button" className="edu-button" disabled={index === items.length - 1} aria-label={`Опустить задание ${index + 1}`}
           onClick={() => move(index, 1)}>↓</button></>}
-        <button type="button" className="edu-button" aria-label={`Убрать задачу ${structured ? item.position : index + 1}`}
+        <button type="button" className="edu-button" aria-label={`Убрать задание ${structured ? item.position : index + 1}`}
           onClick={() => setItems(items.filter(row => row.id !== item.id))}>Убрать</button>
       </div>
     </div>)}
     {(!structured || layout) && <details className="edu-disclosure" open>
-      <summary>Добавить задачи из банка</summary>
+      <summary>Добавить задания из банка</summary>
       {subject > 0 && <>
         <div className="edu-fields-grid">
           {slot && <Field label="Позиция в варианте"><select value={slot.id} onChange={event => setPosition(event.target.value)}>
@@ -127,8 +127,8 @@ export function HomeworkEditor({ draft, bankOwner, exam, saved }: {
           </select></Field>}
           <Field label="Поиск по условию"><input value={query} onChange={event => setQuery(event.target.value)} maxLength={1000} /></Field>
           <Field label="Банк"><select value={scope} onChange={event => { setScope(event.target.value); setVariant(''); }}>
-            {!bankOwner && <option value="AVAILABLE">Доступные задачи</option>}<option value="IMPORTED">Импортированные</option>
-            <option value="OWNED">{bankOwner ? 'Задачи автора черновика' : 'Мои задачи'}</option>
+            {!bankOwner && <option value="AVAILABLE">Доступные задания</option>}<option value="IMPORTED">Импортированные</option>
+            <option value="OWNED">{bankOwner ? 'Задания автора черновика' : 'Мои задания'}</option>
           </select></Field>
           {scope !== 'OWNED' && !!variants.data?.some(row => row.subjectId === subject) &&
             <Field label="Вариант"><select value={variant} onChange={event => setVariant(event.target.value)}>
@@ -140,7 +140,7 @@ export function HomeworkEditor({ draft, bankOwner, exam, saved }: {
         <TopicPicker key={subject} subjectId={subject} selected={topic} maximum={1} change={setTopic} />
         {!structured && topic.length > 0 && <div><button type="button" className="edu-button" onClick={() => void bulk.run(addTopic)}>
           {bulk.busy ? 'Добавляем…' : 'Добавить всю тему'}</button></div>}
-        <CursorList<Task> key={path} path={path} empty="Задачи не найдены.">{rows => rows.map(task => {
+        <CursorList<Task> key={path} path={path} empty="Задания не найдены.">{rows => rows.map(task => {
           const previous = items.find(row => slot ? row.examPositionId === slot.id : row.taskId === task.id);
           const taken = !!slot && items.some(row => row.taskId === task.id && row.examPositionId !== slot.id);
           const sameVersion = previous?.taskVersionId === task.versionId;
@@ -148,7 +148,7 @@ export function HomeworkEditor({ draft, bankOwner, exam, saved }: {
             <div className="edu-task-preview edu-grow"><TaskText text={task.statement} taskVersion={task} /></div>
             <button type="button" className="edu-button" disabled={taken || sameVersion || (!previous && items.length >= 100)}
               onClick={() => add(task, previous)}>{taken ? 'Уже в другой позиции' : sameVersion ? 'Добавлена' :
-                previous ? (structured ? 'Заменить задачу' : 'Обновить версию') : 'Добавить задачу'}</button>
+                previous ? (structured ? 'Заменить задание' : 'Обновить версию') : 'Добавить задание'}</button>
           </div>;
         })}</CursorList>
       </>}

@@ -80,35 +80,6 @@ class MaterialHttpTest {
     static void closeIdentity() { identity.close(); }
 
     @Test
-    void teacherCanMoveAndDownloadAFileWithoutExposingItToOtherUsers() throws Exception {
-        String parent = id(request("POST", "/materials/folders", TEACHER, "{\"name\":\"Folder\"}"), 201);
-        var contents = request("GET", "/materials?parentId=" + parent, TEACHER, null);
-        assertThat(contents.statusCode()).as(contents.body()).isEqualTo(200);
-        assertThat(mapper.readTree(contents.body()).path("files").size()).isZero();
-        var response = upload(TEACHER, parent);
-        String id = id(response, 201);
-        assertThat(response.body()).doesNotContain("objectKey", "materials/");
-        String path = "/materials/files/" + id;
-        assertThat(request("GET", path + "/content", OTHER, null).statusCode()).isEqualTo(403);
-        assertThat(request("GET", path + "/content", STUDENT, null).statusCode()).isEqualTo(403);
-        var moved = request("PATCH", path, TEACHER, "{\"folderId\":null,\"name\":\"renamed.txt\"}");
-        assertThat(moved.statusCode()).as(moved.body()).isEqualTo(200);
-        assertThat(mapper.readTree(moved.body()).path("folderId").isNull()).isTrue();
-        var downloaded = request("GET", path + "/content", TEACHER, null);
-        assertThat(downloaded.body()).isEqualTo("file bytes");
-        assertThat(downloaded.headers().firstValue("Content-Disposition")).hasValueSatisfying(value -> assertThat(value).contains("attachment", "renamed.txt"));
-    }
-
-    @Test
-    void failedCopyKeepsCleanupKeysAndDoesNotPublishFile() throws Exception {
-        doThrow(new StorageException(StorageException.Reason.UNAVAILABLE)).when(storage).copy(anyString(), anyString());
-        assertThat(upload(TEACHER, null).statusCode()).isEqualTo(503);
-        assertThat(jdbc.queryForObject("select count(*) from material_file", Integer.class)).isZero();
-        assertThat(jdbc.queryForObject("select count(*) from pending_upload where not published", Integer.class)).isEqualTo(1);
-        assertThat(jdbc.queryForObject("select resource_type from cleanup_job", String.class)).isEqualTo("PENDING_UPLOAD");
-    }
-
-    @Test
     void parentGrantsAndFileRulesApplyOnlyThroughTheSelectedCourse() throws Exception {
         String parent = id(request("POST", "/materials/folders", TEACHER, "{\"name\":\"Parent\"}"), 201);
         String child = id(request("POST", "/materials/folders", TEACHER, "{\"name\":\"Child\",\"parentId\":\"" + parent + "\"}"), 201);

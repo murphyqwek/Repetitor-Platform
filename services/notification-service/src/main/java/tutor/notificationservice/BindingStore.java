@@ -1,5 +1,6 @@
 package tutor.notificationservice;
 
+import lombok.RequiredArgsConstructor;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -8,22 +9,13 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 @Transactional
+@RequiredArgsConstructor
 class BindingStore {
     private final NotificationProfileRepository profiles;
     private final NotificationChannelRepository channels;
     private final BindingChallengeRepository challenges;
     private final EmailConfirmationRepository confirmations;
     private final EventDeliveryRepository deliveries;
-
-    BindingStore(NotificationProfileRepository profiles, NotificationChannelRepository channels,
-                 BindingChallengeRepository challenges, EmailConfirmationRepository confirmations,
-                 EventDeliveryRepository deliveries) {
-        this.profiles = profiles;
-        this.channels = channels;
-        this.challenges = challenges;
-        this.confirmations = confirmations;
-        this.deliveries = deliveries;
-    }
 
     record Profile(Instant lastEmailRequestAt) {}
     record Contact(String email, Long chatId, boolean enabled, long revision) {}

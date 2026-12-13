@@ -1,20 +1,17 @@
 package tutor.assignmentservice.storage;
 
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 @Component
 @Slf4j
+@RequiredArgsConstructor
 public class FileCleanup {
     private static final int BATCH_SIZE = 10;
     private final StoredFiles files;
     private final ObjectStorage storage;
     private String objectCursor;
-
-    public FileCleanup(StoredFiles files, ObjectStorage storage) {
-        this.files = files;
-        this.storage = storage;
-    }
 
     public void runOnce() {
         files.expire(100);

@@ -1,5 +1,6 @@
 package tutor.educationservice.schedule;
 
+import lombok.RequiredArgsConstructor;
 import jakarta.validation.Valid;
 import java.util.UUID;
 import org.springframework.http.CacheControl;
@@ -8,10 +9,9 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/internal/v1/lessons/execution-guards")
+@RequiredArgsConstructor
 class LessonExecutionGuardController {
     private final LessonExecutionGuards guards;
-
-    LessonExecutionGuardController(LessonExecutionGuards guards) { this.guards = guards; }
 
     @PostMapping
     ResponseEntity<LessonExecutionGuards.State> reserve(@Valid @RequestBody LessonExecutionGuards.Request request) {

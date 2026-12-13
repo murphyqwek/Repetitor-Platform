@@ -163,13 +163,13 @@ function WorkRow({ title, info, score, open }: { title: string; info: string; sc
 }
 
 function workSize(row: { taskCount: number; maxScore: number }) {
-  return `Задач: ${row.taskCount} · Баллы: ${row.maxScore}`;
+  return `Заданий: ${row.taskCount} · Баллы: ${row.maxScore}`;
 }
 
 function WorkItems({ items }: { items: DraftItem[] | null }) {
   return <>{items?.map(item => <article className="edu-panel" key={item.id}>
-    <h3>Задача {item.position} · Баллы: {item.maxScore}</h3>
-    {item.taskDeleted && <p className="edu-muted">Задача удалена из банка.</p>}
+    <h3>Задание {item.position} · Баллы: {item.maxScore}</h3>
+    {item.taskDeleted && <p className="edu-muted">Задание удалено из банка.</p>}
     {!item.taskDeleted && item.newerVersionAvailable && <p className="edu-muted">В банке есть новая версия.</p>}
     <TaskText text={item.statement} taskVersion={{ id: item.taskId, versionId: item.taskVersionId }} />
   </article>)}</>;

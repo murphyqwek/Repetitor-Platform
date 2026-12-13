@@ -1,5 +1,6 @@
 package tutor.assignmentservice.imports;
 
+import lombok.RequiredArgsConstructor;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -15,6 +16,7 @@ import tutor.assignmentservice.exam.CatalogDtos.Page;
 import tutor.assignmentservice.security.CurrentUser;
 
 @Service
+@RequiredArgsConstructor
 class ImportJobs {
     private static final List<ImportJob.Status> ACTIVE = List.of(ImportJob.Status.PENDING, ImportJob.Status.PROCESSING);
     private final ImportJobRepository jobs;
@@ -24,17 +26,6 @@ class ImportJobs {
     private final ImportPages pages;
     private final CursorCodec cursors;
     private final Clock clock;
-
-    ImportJobs(ImportJobRepository jobs, ImportJobErrorRepository errors, ImportConfigRepository configRows,
-               ImportConfigs configs, ImportPages pages, CursorCodec cursors, Clock clock) {
-        this.jobs = jobs;
-        this.errors = errors;
-        this.configRows = configRows;
-        this.configs = configs;
-        this.pages = pages;
-        this.cursors = cursors;
-        this.clock = clock;
-    }
 
     @Transactional
     public ImportDtos.JobReceipt run(UUID configId, String key) {

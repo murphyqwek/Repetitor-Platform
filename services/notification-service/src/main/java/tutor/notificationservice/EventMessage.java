@@ -36,7 +36,7 @@ record EventMessage(String subject, String body, URI link, String label, String 
             case SubmissionReceived -> "Работа поступила на проверку";
             case SubmissionReviewed -> "Работа проверена";
             case SubmissionGradeUpdated -> "Результат проверки изменился";
-            case TaskImportFailed -> "Импорт задач завершился с ошибками";
+            case TaskImportFailed -> "Импорт заданий завершился с ошибками";
         };
         String title = event.title();
         if (title != null && title.codePointCount(0, title.length()) > 200) {

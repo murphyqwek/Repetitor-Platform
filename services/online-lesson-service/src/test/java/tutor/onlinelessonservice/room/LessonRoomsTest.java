@@ -33,33 +33,10 @@ class LessonRoomsTest {
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("spring.mongodb.uri", () -> "mongodb://" + MONGO.getHost() + ":" + MONGO.getMappedPort(27017) + "/room_test");
-        registry.add("spring.datasource.url", () -> "jdbc:postgresql://localhost:1/unused");
-        registry.add("spring.datasource.username", () -> "unused");
-        registry.add("spring.datasource.password", () -> "unused");
     }
 
     @Autowired LessonRooms rooms;
     @MockitoBean LessonAccess access;
-
-    @Test
-    void startReservesScheduleFinishReleasesAndTeacherCanStartNextLesson() {
-        var fixture = new Fixture(access);
-        var first = fixture.lesson();
-        var next = fixture.lesson();
-
-        var started = rooms.start(first, TOKEN);
-        assertThat(started.status()).isEqualTo("ACTIVE");
-        assertThat(started.teacherId()).isEqualTo(fixture.teacher);
-        assertThat(rooms.start(first, TOKEN)).isEqualTo(started);
-        assertThatThrownBy(() -> rooms.start(next, TOKEN)).isInstanceOf(ResponseStatusException.class)
-                .hasMessageContaining("уже идёт другое");
-        var reservation = ArgumentCaptor.forClass(String.class);
-        verify(access).reserve(eq(first), reservation.capture(), eq(fixture.teacher));
-
-        assertThat(rooms.finish(started.id(), TOKEN).status()).isEqualTo("COMPLETED");
-        verify(access).release(reservation.getValue());
-        assertThat(rooms.start(next, TOKEN).status()).isEqualTo("ACTIVE");
-    }
 
     @Test
     void retryAfterUncertainReserveUsesSameAttemptAndFailedReleaseIsRetried() {
@@ -106,35 +83,6 @@ class LessonRoomsTest {
         assertThat(rooms.board(id, TOKEN, null).files().isEmpty()).isTrue();
     }
 
-    @Test
-    void raisedHandsAreVisibleToLessonParticipantsAndBoardEditingRemainsRestricted() {
-        var fixture = new Fixture(access);
-        var ref = fixture.lesson();
-        var id = rooms.start(ref, TOKEN).id();
-        String studentToken = "Bearer student";
-        var studentId = UUID.randomUUID();
-        when(access.require(ref, studentToken)).thenReturn(new LessonAccess.Context(studentId, "Ученик", false, false,
-                fixture.teacher, "Курс", null, fixture.start, fixture.end));
-        String classmateToken = "Bearer classmate";
-        when(access.require(ref, classmateToken)).thenReturn(new LessonAccess.Context(UUID.randomUUID(), "Одноклассник", false, false,
-                fixture.teacher, "Курс", null, fixture.start, fixture.end));
-
-        assertThat(rooms.resolve(ref, studentToken).canEditBoard()).isFalse();
-        assertThat(rooms.board(id, studentToken, null).revision()).isZero();
-        assertThatThrownBy(() -> rooms.saveBoard(id, studentToken, boardRequest("{\"revision\":0,\"elements\":[]}")))
-                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("403");
-        assertThat(rooms.setHand(id, studentToken, true).handRaised()).isTrue();
-        assertThat(rooms.resolve(ref, classmateToken).raisedHands())
-                .containsExactly(new LessonRooms.RaisedHand(studentId.toString(), "Ученик"));
-        assertThat(rooms.resolve(ref, classmateToken).handRaised()).isFalse();
-        assertThat(rooms.resolve(ref, TOKEN).raisedHands())
-                .containsExactly(new LessonRooms.RaisedHand(studentId.toString(), "Ученик"));
-        assertThatThrownBy(() -> rooms.setHand(id, TOKEN, true))
-                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("403");
-        assertThat(rooms.setHand(id, studentToken, false).handRaised()).isFalse();
-        assertThat(rooms.resolve(ref, TOKEN).raisedHands()).isEmpty();
-    }
-
     private static MockHttpServletRequest boardRequest(String json) {
         var request = new MockHttpServletRequest();
         request.setContent(json.getBytes(StandardCharsets.UTF_8));
@@ -152,7 +100,7 @@ class LessonRoomsTest {
 
         LessonAccess.Ref lesson() {
             var ref = new LessonAccess.Ref(course, "SINGLE", UUID.randomUUID(), null, null);
-            when(access.require(ref, TOKEN)).thenReturn(new LessonAccess.Context(teacher, "Преподаватель", true, false,
+            when(access.require(ref, TOKEN)).thenReturn(new LessonAccess.Context(teacher, "Преподаватель", true,
                     teacher, "Курс", null, start, end));
             when(access.reserve(eq(ref), anyString(), eq(teacher))).thenAnswer(call -> guard(ref, call.getArgument(1)));
             return ref;

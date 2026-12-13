@@ -1,5 +1,6 @@
 package tutor.educationservice.cleanup;
 
+import lombok.RequiredArgsConstructor;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
@@ -10,12 +11,11 @@ import org.springframework.transaction.annotation.Transactional;
 import tutor.educationservice.cleanup.CleanupHandler.ResourceType;
 
 @Repository
+@RequiredArgsConstructor
 public class CleanupJobs {
     record Job(UUID id, ResourceType type, UUID resourceId, int attempts, UUID token) {}
 
     private final JdbcTemplate jdbc;
-
-    public CleanupJobs(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
     @Transactional(propagation = Propagation.MANDATORY)
     public UUID enqueue(ResourceType type, UUID resourceId) {

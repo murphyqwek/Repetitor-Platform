@@ -1,5 +1,6 @@
 package tutor.educationservice.material;
 
+import lombok.RequiredArgsConstructor;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -11,6 +12,7 @@ import tutor.educationservice.common.error.ApiException;
 import tutor.educationservice.security.PermissionService;
 
 @Service
+@RequiredArgsConstructor
 class MaterialDeletionService {
     static final String TREE = """
             with recursive tree(id) as (
@@ -24,13 +26,6 @@ class MaterialDeletionService {
     private final MaterialRepository materials;
     private final PermissionService permissions;
     private final CleanupJobs jobs;
-
-    MaterialDeletionService(JdbcTemplate jdbc, MaterialRepository materials, PermissionService permissions, CleanupJobs jobs) {
-        this.jdbc = jdbc;
-        this.materials = materials;
-        this.permissions = permissions;
-        this.jobs = jobs;
-    }
 
     @Transactional
     public DeletionReceipt file(UUID id) {

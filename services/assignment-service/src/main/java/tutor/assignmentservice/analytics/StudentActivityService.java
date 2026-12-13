@@ -1,5 +1,6 @@
 package tutor.assignmentservice.analytics;
 
+import lombok.RequiredArgsConstructor;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -11,21 +12,13 @@ import tutor.assignmentservice.bank.TaskQueries;
 import tutor.assignmentservice.security.CurrentUser;
 
 @Service
+@RequiredArgsConstructor
 class StudentActivityService {
     private final StudentActivityRepository students;
     private final StudentActivityDayRepository days;
     private final StudentTaskActivityRepository taskActivity;
     private final TaskQueries tasks;
     private final Clock clock;
-
-    StudentActivityService(StudentActivityRepository students, StudentActivityDayRepository days,
-                           StudentTaskActivityRepository taskActivity, TaskQueries tasks, Clock clock) {
-        this.students = students;
-        this.days = days;
-        this.taskActivity = taskActivity;
-        this.tasks = tasks;
-        this.clock = clock;
-    }
 
     @Transactional
     public void observe(UUID studentId, int elapsedMillis) {

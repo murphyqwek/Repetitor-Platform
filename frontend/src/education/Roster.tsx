@@ -7,7 +7,7 @@ import { type Student, type Conflict, EducationError, describe, displayDay, cloc
 
 type DirectoryStudent = { id: string; firstName: string | null; surname: string | null; patronymic: string | null; blocked: boolean; grade: number | null };
 
-export function Roster({ courseId }: { courseId: string }) {
+export function Roster({ courseId, manage }: { courseId: string; manage: boolean }) {
   const [add, setAdd] = useState(false);
   const [exclude, setExclude] = useState<Student>();
   const path = `/courses/${courseId}/students`;
@@ -18,17 +18,17 @@ export function Roster({ courseId }: { courseId: string }) {
     setExclude(undefined);
   });
   return <>
-    <div className="edu-section-bar"><h2>Ученики курса</h2><button className="edu-primary" onClick={() => setAdd(true)}><UserPlus />Добавить ученика</button></div>
+    <div className="edu-section-bar"><h2>Ученики курса</h2>{manage && <button className="edu-primary" onClick={() => setAdd(true)}><UserPlus />Добавить ученика</button>}</div>
     <Feedback message={students.error || change.error} />
     {students.loading && <Loading />}
     {students.data?.items.length === 0 && <Empty icon={<UsersRound />} title="Учеников пока нет" />}
     {students.data?.items.map(student => <div key={student.studentId} className="edu-row">
       <span className="edu-symbol"><UsersRound /></span>
       <div className="edu-grow"><strong>{student.displayName}</strong><small>{student.blocked ? 'Аккаунт заблокирован' : student.canSendMessages ? 'Может писать в чат' : 'Чат только для чтения'}</small></div>
-      <button className="edu-button" disabled={change.busy} onClick={() => void change.run(() =>
+      {manage && <><button className="edu-button" disabled={change.busy} onClick={() => void change.run(() =>
         request(`${path}/${student.studentId}/chat-permissions`, 'PATCH', { canSendMessages: !student.canSendMessages }))}>
         {student.canSendMessages ? 'Ограничить чат' : 'Разрешить чат'}</button>
-      <button className="edu-text-button edu-danger-text" onClick={() => setExclude(student)}>Исключить</button>
+      <button className="edu-text-button edu-danger-text" onClick={() => setExclude(student)}>Исключить</button></>}
     </div>)}
     <CursorButtons previous={students.previous} next={students.next} loading={students.loading} />
     {add && <AddStudent path={path} close={() => setAdd(false)} saved={() => { setAdd(false); students.reset(); }} />}

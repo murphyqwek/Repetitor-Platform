@@ -1,5 +1,6 @@
 package tutor.educationservice.schedule;
 
+import lombok.RequiredArgsConstructor;
 import java.time.*;
 import java.util.*;
 import org.springframework.http.HttpStatus;
@@ -9,6 +10,7 @@ import tutor.educationservice.course.*;
 import tutor.educationservice.schedule.ScheduleConflictException.Conflict;
 
 @Service
+@RequiredArgsConstructor
 public class ScheduleConflictService {
     private record Subject(String type, UUID id) {}
     private record Snapshot(List<LessonDto> singles, List<LessonSeries> rules, List<LessonException> changes) {
@@ -29,16 +31,6 @@ public class ScheduleConflictService {
     private final LessonSeriesRepository series;
     private final LessonExceptionRepository exceptions;
     private final Clock clock;
-
-    public ScheduleConflictService(CourseRepository courses, CourseStudentRepository students, SingleLessonRepository singles,
-            LessonSeriesRepository series, LessonExceptionRepository exceptions, Clock clock) {
-        this.courses = courses;
-        this.students = students;
-        this.singles = singles;
-        this.series = series;
-        this.exceptions = exceptions;
-        this.clock = clock;
-    }
 
     public void lesson(UUID courseId, TimeInterval interval, LessonDto excluded, boolean confirmed) {
         check(courseId, List.of(new LessonDto(courseId, "SINGLE", null, null, null, interval.startsAt(), interval.endsAt(), false)), excluded, confirmed);

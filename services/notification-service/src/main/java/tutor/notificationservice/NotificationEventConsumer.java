@@ -15,12 +15,13 @@ import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.errors.WakeupException;
 import org.apache.kafka.common.serialization.ByteArrayDeserializer;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.SmartLifecycle;
 
+@Slf4j
+@RequiredArgsConstructor
 class NotificationEventConsumer implements SmartLifecycle {
-    private static final Logger LOG = LoggerFactory.getLogger(NotificationEventConsumer.class);
     private static final Duration IO_TIMEOUT = Duration.ofSeconds(5);
     private final String bootstrapServers;
     private final String topic;
@@ -30,15 +31,6 @@ class NotificationEventConsumer implements SmartLifecycle {
     private volatile boolean running;
     private volatile Consumer<byte[], byte[]> consumer;
     private Thread thread;
-
-    NotificationEventConsumer(String bootstrapServers, String topic, String groupId, String offsetReset,
-                              java.util.function.Consumer<ConsumerRecord<byte[], byte[]>> recordEvent) {
-        this.bootstrapServers = bootstrapServers;
-        this.topic = topic;
-        this.groupId = groupId;
-        this.offsetReset = offsetReset;
-        this.recordEvent = recordEvent;
-    }
 
     private Consumer<byte[], byte[]> createConsumer() {
         return new KafkaConsumer<>(Map.of(
@@ -92,9 +84,9 @@ class NotificationEventConsumer implements SmartLifecycle {
                     current.close(Duration.ofSeconds(2));
                 }
             } catch (WakeupException ex) {
-                if (running) LOG.warn("Kafka consumer woke up unexpectedly topic={}", topic);
+                if (running) log.warn("Kafka consumer woke up unexpectedly topic={}", topic);
             } catch (RuntimeException ex) {
-                if (running) LOG.warn("Kafka ingestion interrupted topic={} errorType={}", topic, ex.getClass().getSimpleName());
+                if (running) log.warn("Kafka ingestion interrupted topic={} errorType={}", topic, ex.getClass().getSimpleName());
             }
             if (running) {
                 try {

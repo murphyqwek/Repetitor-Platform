@@ -1,5 +1,6 @@
 package tutor.assignmentservice.assignment;
 
+import lombok.RequiredArgsConstructor;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -17,6 +18,7 @@ import tutor.assignmentservice.integration.education.EducationClient.Recipient;
 import static tutor.assignmentservice.assignment.HomeworkDtos.*;
 
 @Repository
+@RequiredArgsConstructor
 class HomeworkRepository {
     private static final String DRAFT = """
             select t.*,structure.exam_definition_id,stats.task_count,stats.max_score,
@@ -45,11 +47,6 @@ class HomeworkRepository {
 
     private final JdbcTemplate jdbc;
     private final NamedParameterJdbcTemplate named;
-
-    HomeworkRepository(JdbcTemplate jdbc, NamedParameterJdbcTemplate named) {
-        this.jdbc = jdbc;
-        this.named = named;
-    }
 
     List<Draft> drafts(UUID teacher, Integer subject, String search, Position from, int limit) {
         return page(DRAFT + """

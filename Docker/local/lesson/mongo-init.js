@@ -1,4 +1,4 @@
-const rootPassword = process.env.LESSON_MONGO_ROOT_PASSWORD;
+const rootPassword = process.env.MONGO_INITDB_ROOT_PASSWORD;
 const appPassword = process.env.LESSON_MONGO_PASSWORD;
 if (!rootPassword || !appPassword || rootPassword === appPassword) {
   throw new Error('Separate MongoDB admin and application passwords are required');

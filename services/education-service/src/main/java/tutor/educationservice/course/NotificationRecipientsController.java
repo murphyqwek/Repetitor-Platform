@@ -1,5 +1,6 @@
 package tutor.educationservice.course;
 
+import lombok.RequiredArgsConstructor;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -16,16 +17,11 @@ import tutor.educationservice.common.error.ApiException;
 import tutor.educationservice.common.pagination.CursorCodec;
 
 @RestController
+@RequiredArgsConstructor
 public class NotificationRecipientsController {
     private final CourseRepository courses;
     private final CourseStudentRepository students;
     private final CursorCodec cursors;
-
-    public NotificationRecipientsController(CourseRepository courses, CourseStudentRepository students, CursorCodec cursors) {
-        this.courses = courses;
-        this.students = students;
-        this.cursors = cursors;
-    }
 
     public record Request(@NotNull UUID courseId, String cursor, Integer limit,
                           @Size(max = 100) Set<@NotNull UUID> onlyStudentIds) {}

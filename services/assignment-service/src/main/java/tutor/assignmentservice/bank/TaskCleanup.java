@@ -1,11 +1,13 @@
 package tutor.assignmentservice.bank;
 
+import lombok.RequiredArgsConstructor;
 import java.time.Clock;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tutor.assignmentservice.storage.StoredFiles;
 
 @Service
+@RequiredArgsConstructor
 public class TaskCleanup {
     private final BankTaskRepository tasks;
     private final BankTaskVersionRepository versions;
@@ -13,16 +15,6 @@ public class TaskCleanup {
     private final BankCleanupRepository cleanup;
     private final StoredFiles files;
     private final Clock clock;
-
-    TaskCleanup(BankTaskRepository tasks, BankTaskVersionRepository versions, BankRelationsRepository relations,
-                BankCleanupRepository cleanup, StoredFiles files, Clock clock) {
-        this.tasks = tasks;
-        this.versions = versions;
-        this.relations = relations;
-        this.cleanup = cleanup;
-        this.files = files;
-        this.clock = clock;
-    }
 
     @Transactional
     public boolean runOne() {

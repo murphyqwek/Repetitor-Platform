@@ -1,5 +1,6 @@
 package tutor.educationservice.chat;
 
+import lombok.RequiredArgsConstructor;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.util.UUID;
@@ -13,6 +14,7 @@ import tutor.educationservice.integration.storage.FileDownload;
 
 @RestController
 @RequestMapping("/api/v1/courses/{courseId}/chat")
+@RequiredArgsConstructor
 public class ChatController {
     public record SettingsRequest(@NotNull ChatMode mode) {}
 
@@ -20,13 +22,6 @@ public class ChatController {
     private final ChatAttachments attachments;
     private final FileDownload downloads;
     private final ChatModeration moderation;
-
-    public ChatController(ChatHistory history, ChatAttachments attachments, FileDownload downloads, ChatModeration moderation) {
-        this.history = history;
-        this.attachments = attachments;
-        this.downloads = downloads;
-        this.moderation = moderation;
-    }
 
     @GetMapping("/settings")
     public ResponseEntity<ChatHistory.Settings> settings(@PathVariable UUID courseId) {

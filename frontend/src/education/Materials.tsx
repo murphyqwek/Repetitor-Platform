@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { TeacherPicker } from './TeacherPicker';
+import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowLeft, ChevronRight, Download, FileText, FolderOpen, FolderPlus, MoreHorizontal, Upload } from 'lucide-react';
 import type { Profile } from '../api';
 import { Actions, Empty, Feedback, Field, Loading, Modal } from './controls';
@@ -41,18 +42,22 @@ export function Library({ user }: { user: Profile }) {
   const current = crumbs.at(-1);
   const available = teacher || !!owner;
   const content = useResource<LibraryContents>(available ? libraryPath(current?.id, owner) : null);
-  function selectOwner(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const teacherId = String(new FormData(event.currentTarget).get('owner') || '').trim();
-    setCrumbs([]);
-    setOwner(teacherId);
-  }
+
+  useEffect(() => {
+    function closeMenus(event: Event) {
+      for (const menu of document.querySelectorAll<HTMLDetailsElement>('details.edu-menu[open]')) {
+        if (!(event.target instanceof Node && menu.contains(event.target))) menu.open = false;
+      }
+    }
+    document.addEventListener('click', closeMenus, true);
+    return () => document.removeEventListener('click', closeMenus, true);
+  }, []);
 
   return <>
-    {admin && <form className="edu-search edu-admin-library" onSubmit={selectOwner}>
-      <Field label="ID преподавателя"><input name="owner" placeholder={teacher ? 'По умолчанию — ваша библиотека' : 'UUID владельца библиотеки'} /></Field>
-      <button className="edu-button">Открыть</button>
-    </form>}
+    {admin && <div className="edu-admin-library">
+      <TeacherPicker placeholder={teacher ? 'Моя библиотека' : 'Выберите библиотеку преподавателя'}
+        onSelect={id => { setCrumbs([]); setEdit(undefined); setOwner(id); }} />
+    </div>}
     {available && <>
       <div className="edu-section-bar">
         <nav className="edu-crumb" aria-label="Путь к папке"><button onClick={() => setCrumbs([])}>Корень</button>
@@ -71,14 +76,14 @@ export function Library({ user }: { user: Profile }) {
         <button type="button" className="edu-row-title edu-grow" onClick={() => setCrumbs([...crumbs, folder])}>
           <strong>{folder.name}</strong>
         </button>
-        <FileMenu item={{ ...folder, kind: 'folders' }} select={setEdit} />
+        <FileMenu canShare={teacher} item={{ ...folder, kind: 'folders' }} select={setEdit} />
       </div>)}
       {content.data?.files.map(file => <FileRow key={file.id} item={file} url={download(`/materials/files/${file.id}/content`)}>
-        <FileMenu item={{ ...file, kind: 'files' }} select={setEdit} />
+        <FileMenu canShare={teacher} item={{ ...file, kind: 'files' }} select={setEdit} />
       </FileRow>)}
     </>}
     {edit && (edit.type === 'access' ?
-      <AccessForm item={edit.entry} admin={admin} close={() => setEdit(undefined)} /> :
+      <AccessForm item={edit.entry} close={() => setEdit(undefined)} /> :
       <LibraryForm edit={edit} folderId={current?.id || null} owner={owner} close={() => setEdit(undefined)}
         saved={() => { setEdit(undefined); content.reload(); }} />)}
   </>;
@@ -98,13 +103,13 @@ function FileRow({ item, url, children }: { item: Material; url: string; childre
   </div>;
 }
 
-function FileMenu({ item, select }: { item: Entry; select: (edit: Edit) => void }) {
+function FileMenu({ item, select, canShare }: { item: Entry; canShare: boolean; select: (edit: Edit) => void }) {
   return <details className="edu-menu">
     <summary className="edu-icon" aria-label={`Действия с ${item.name}`}><MoreHorizontal /></summary>
     <div>
       <button onClick={event => { event.currentTarget.closest('details')?.removeAttribute('open'); select({ type: 'rename', entry: item }); }}>Переименовать</button>
       {item.kind === 'files' && <button onClick={event => { event.currentTarget.closest('details')?.removeAttribute('open'); select({ type: 'move', entry: item }); }}>Переместить</button>}
-      <button onClick={event => { event.currentTarget.closest('details')?.removeAttribute('open'); select({ type: 'access', entry: item }); }}>Настроить доступ</button>
+      {canShare && <button onClick={event => { event.currentTarget.closest('details')?.removeAttribute('open'); select({ type: 'access', entry: item }); }}>Настроить доступ</button>}
       <button className="edu-danger-text" onClick={event => { event.currentTarget.closest('details')?.removeAttribute('open'); select({ type: 'remove', entry: item }); }}>Удалить</button>
     </div>
   </details>;
@@ -160,9 +165,9 @@ function LibraryForm({ edit, folderId, owner, close, saved }: {
   </form></Modal>;
 }
 
-function AccessForm({ item, admin, close }: { item: Entry; admin: boolean; close: () => void }) {
+function AccessForm({ item, close }: { item: Entry; close: () => void }) {
   const path = `/materials/${item.kind}/${item.id}/course-access`;
-  const courses = useResource<Page<Course>>(`/courses?scope=${admin ? 'ALL' : 'OWNED'}&limit=100`);
+  const courses = useResource<Page<Course>>('/courses?scope=OWNED&limit=100');
   const access = useResource<Array<string | { courseId: string; allowRead: boolean }>>(path);
   const [saved, setSaved] = useState(false);
   const action = useAction(() => { access.reload(); setSaved(true); });
@@ -184,7 +189,7 @@ function AccessForm({ item, admin, close }: { item: Entry; admin: boolean; close
     {access.data && access.data.length > 0 && <ul className="edu-access-list">
       {access.data.map(rule => {
         const id = typeof rule === 'string' ? rule : rule.courseId;
-        return <li key={id}>{courses.data?.items.find(course => course.id === id)?.title || id}
+        return <li key={id}>{courses.data?.items.find(course => course.id === id)?.title || 'Курс другого преподавателя'}
           <small>{typeof rule === 'string' || rule.allowRead ? 'Доступ открыт' : 'Доступ закрыт'}</small></li>;
       })}
     </ul>}

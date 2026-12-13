@@ -1,5 +1,6 @@
 package tutor.educationservice.course;
 
+import lombok.RequiredArgsConstructor;
 import java.net.URI;
 import java.time.Clock;
 import java.time.temporal.ChronoUnit;
@@ -14,6 +15,7 @@ import tutor.educationservice.integration.identity.IdentityClient;
 import tutor.educationservice.security.*;
 
 @Service
+@RequiredArgsConstructor
 public class CourseService {
     public enum Scope { OWNED, ENROLLED, ALL }
     private final CourseRepository courses;
@@ -23,26 +25,17 @@ public class CourseService {
     private final CursorCodec cursors;
     private final Clock clock;
 
-    public CourseService(CourseRepository courses, CourseStudentRepository students, IdentityClient identity,
-            PermissionService permissions, CursorCodec cursors, Clock clock) {
-        this.courses = courses;
-        this.students = students;
-        this.identity = identity;
-        this.permissions = permissions;
-        this.cursors = cursors;
-        this.clock = clock;
-    }
-
     public CourseDto create(String title, UUID teacherId, String accessToken) {
         var user = CurrentUser.get();
         permissions.requireTeacherOrAdmin();
         if (teacherId != null) {
             permissions.requireRole(Role.ADMIN);
             var teacher = identity.user(accessToken, teacherId);
-            if (!teacher.roles().contains(Role.TEACHER) && !teacher.roles().contains(Role.ADMIN)) {
+            if (!teacher.roles().contains(Role.TEACHER)) {
                 throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "INVALID_TEACHER", "Course owner must be a teacher");
             }
         } else {
+            permissions.requireRole(Role.TEACHER);
             teacherId = user.id();
         }
         // Identity lookup is complete before the repository starts its write transaction.
@@ -51,7 +44,27 @@ public class CourseService {
 
     @Transactional(readOnly = true)
     public CourseDto get(UUID id) {
-        return visible(courses.findByIdAndDeletionState(id, Course.DeletionState.ACTIVE).orElseThrow(CourseService::notFound)).dto();
+        var course = visible(courses.findByIdAndDeletionState(id, Course.DeletionState.ACTIVE).orElseThrow(CourseService::notFound)).dto();
+        if (!owns(course.teacherId()) && !enrolled(id)) {
+            return course.withoutMeetingLink();
+        }
+        return course;
+    }
+
+    private boolean owns(UUID teacherId) {
+        var user = CurrentUser.get();
+        return user.roles().contains(Role.TEACHER) && user.id().equals(teacherId);
+    }
+
+    @Transactional(readOnly = true)
+    public void requireStaffView(UUID id) {
+        permissions.requireTeacherOrAdmin();
+        get(id);
+    }
+
+    public boolean enrolled(UUID id) {
+        var user = CurrentUser.get();
+        return user.roles().contains(Role.STUDENT) && students.existsById(new CourseStudent.Id(id, user.id()));
     }
 
     @Transactional
@@ -111,7 +124,7 @@ public class CourseService {
         var user = CurrentUser.get();
         UUID owner = teacherId;
         switch (scope) {
-            case ALL -> permissions.requireRole(Role.ADMIN);
+            case ALL -> permissions.requireTeacherOrAdmin();
             case OWNED -> {
                 if (teacherId != null) permissions.requireRole(Role.ADMIN);
                 else {
@@ -130,7 +143,10 @@ public class CourseService {
                 ? courses.enrolledPage(user.id(), after == null ? null : after.createdAt(), after == null ? null : after.id(), limit + 1)
                 : courses.page(owner, after == null ? null : after.createdAt(), after == null ? null : after.id(), limit + 1);
         boolean hasMore = page.size() > limit;
-        var items = page.subList(0, Math.min(limit, page.size())).stream().map(Course::dto).toList();
+        var items = page.subList(0, Math.min(limit, page.size())).stream().map(course -> {
+            var dto = course.dto();
+            return scope == Scope.ENROLLED || owns(dto.teacherId()) ? dto : dto.withoutMeetingLink();
+        }).toList();
         String next = null;
         if (hasMore) {
             var last = items.get(items.size() - 1);
@@ -142,14 +158,13 @@ public class CourseService {
     private Course visible(Course course) {
         var user = CurrentUser.get();
         if (!user.roles().contains(Role.ADMIN)
-                && !(user.roles().contains(Role.TEACHER) && user.id().equals(course.teacherId()))
-                && !(user.roles().contains(Role.STUDENT) && students.existsById(new CourseStudent.Id(course.dto().id(), user.id())))) throw notFound();
+                && !user.roles().contains(Role.TEACHER)
+                && !enrolled(course.dto().id())) throw notFound();
         return course;
     }
 
     private Course manageable(Course course) {
-        var user = CurrentUser.get();
-        if (!user.roles().contains(Role.ADMIN) && !user.id().equals(course.teacherId())) throw notFound();
+        if (!owns(course.teacherId())) throw notFound();
         return course;
     }
 

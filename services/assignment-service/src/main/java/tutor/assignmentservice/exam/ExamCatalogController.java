@@ -1,5 +1,6 @@
 package tutor.assignmentservice.exam;
 
+import lombok.RequiredArgsConstructor;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.*;
@@ -11,9 +12,9 @@ import static tutor.assignmentservice.exam.CatalogDtos.*;
 
 @RestController
 @RequestMapping("/api/v1")
+@RequiredArgsConstructor
 public class ExamCatalogController {
     private final ExamCatalog catalog;
-    public ExamCatalogController(ExamCatalog catalog) { this.catalog=catalog; }
 
     @GetMapping("/subjects")
     public List<Subject> subjects() { return catalog.subjects(); }

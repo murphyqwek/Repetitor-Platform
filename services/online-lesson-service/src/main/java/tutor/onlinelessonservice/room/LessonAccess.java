@@ -35,10 +35,10 @@ class LessonAccess {
         UUID occurrenceId() { return singleLessonId == null ? seriesId : singleLessonId; }
     }
 
-    record Context(UUID actorId, String displayName, boolean owner, boolean administrator, UUID teacherId,
+    record Context(UUID actorId, String displayName, boolean owner, UUID teacherId,
                    String courseTitle, String meetingUrl, Instant startsAt, Instant endsAt) {
         Context withSchedule(Guard guard) {
-            return new Context(actorId, displayName, owner, administrator, teacherId, courseTitle, meetingUrl,
+            return new Context(actorId, displayName, owner, teacherId, courseTitle, meetingUrl,
                     guard.startsAt(), guard.endsAt());
         }
     }

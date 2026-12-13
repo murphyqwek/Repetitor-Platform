@@ -1,5 +1,6 @@
 package tutor.educationservice.chat;
 
+import lombok.RequiredArgsConstructor;
 import java.util.UUID;
 import java.util.function.Consumer;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -7,11 +8,9 @@ import org.springframework.stereotype.Component;
 import tutor.educationservice.cleanup.CleanupHandler;
 
 @Component
+@RequiredArgsConstructor
 class ChatMessageCleanup implements CleanupHandler {
     private final JdbcTemplate jdbc;
-    ChatMessageCleanup(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
-    }
 
     @Override
     public ResourceType type() { return ResourceType.CHAT_MESSAGE; }

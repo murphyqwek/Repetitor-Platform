@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
 import { BookOpen, LogOut } from 'lucide-react';
 import { api, ApiError, errorMessage, type Profile } from '../api';
+import { FamilyChats } from '../education/FamilyChats';
 import { Feedback, Field, Loading } from '../education/controls';
 import { request, useAction } from '../education/client';
 import { NotificationPanel } from '../notifications/NotificationPanel';
@@ -15,7 +16,7 @@ import { Directory, Invitations } from './Staff';
 const roleNames: Record<Profile['roles'][number], string> = {
   PARENT: 'Родитель', STUDENT: 'Ученик', TEACHER: 'Преподаватель', ADMIN: 'Администратор',
 };
-type Section = 'profile' | 'students' | 'requests' | 'invites' | 'directory';
+type Section = 'profile' | 'students' | 'requests' | 'invites' | 'directory' | 'family';
 
 export function Account() {
   const router = useRouter();
@@ -44,7 +45,8 @@ export function Account() {
   const parent = user.roles.includes('PARENT');
   const current = section ?? (parent && !staff ? 'students' : 'profile');
   const sections: { id: Section; label: string }[] = [{ id: 'profile', label: 'Профиль' }];
-  if (parent) sections.push({ id: 'students', label: 'Мои ученики' });
+  if (parent) sections.push({ id: 'students', label: 'Мои дети' });
+  if (parent) sections.push({ id: 'family', label: 'Семейные чаты' });
   if (staff) sections.push({ id: 'requests', label: 'Заявки' }, { id: 'invites', label: 'Приглашения' }, { id: 'directory', label: 'Справочник' });
   return <main className="edu-main edu-account">
     <header className="edu-heading">
@@ -59,6 +61,7 @@ export function Account() {
       {sections.map(item => <button key={item.id} aria-pressed={current === item.id} onClick={() => setSection(item.id)}>{item.label}</button>)}
     </nav>
     {current === 'profile' && <><ProfileForm user={user} saved={setUser} /><NotificationPanel key={user.id} /></>}
+    {current === 'family' && <FamilyChats user={user} />}
     {current === 'students' && <ParentStudents />}
     {current === 'requests' && <StudentRequests />}
     {current === 'invites' && <><Invitations kind="parents" />{admin && <Invitations kind="teacher" />}</>}

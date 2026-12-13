@@ -1,5 +1,6 @@
 package tutor.assignmentservice.storage;
 
+import lombok.RequiredArgsConstructor;
 import java.net.URI;
 import java.util.UUID;
 import org.springframework.core.io.InputStreamResource;
@@ -12,16 +13,11 @@ import tutor.assignmentservice.security.CurrentUser;
 @RestController
 @RequestMapping("/api/v1/tasks/images")
 @PreAuthorize("hasAnyRole('TEACHER','ADMIN')")
+@RequiredArgsConstructor
 public class ImageController {
     private final FileService service;
     private final StoredFiles files;
     private final FileDownload downloads;
-
-    public ImageController(FileService service, StoredFiles files, FileDownload downloads) {
-        this.service = service;
-        this.files = files;
-        this.downloads = downloads;
-    }
 
     @PostMapping(consumes = "multipart/form-data")
     public ResponseEntity<FileService.Uploaded> upload(@RequestPart("file") MultipartFile file) {

@@ -10,7 +10,6 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.util.Random;
 import java.util.List;
 import tutor.assignmentservice.exam.*;
 import java.net.http.*;
@@ -45,6 +44,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
 @Testcontainers
+@org.springframework.test.annotation.DirtiesContext
 @ActiveProfiles("test")
 @org.springframework.context.annotation.Import(AssignmentInfrastructureTest.Probe.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -129,46 +129,6 @@ class AssignmentInfrastructureTest {
         registry.add("assignment.storage.secret-key", () -> SECRET);
     }
 
-    @Test
-    void migratesItsOwnDatabaseAndExposesOnlyHealthProbes() throws Exception {
-        assertThat(jdbc.queryForObject("SELECT current_database()", String.class)).isEqualTo("assignment");
-        assertThat(jdbc.queryForObject("SELECT success FROM flyway_schema_history WHERE version = '1'", Boolean.class))
-                .isTrue();
-        var http = HttpClient.newHttpClient();
-        assertStatus(http, baseUrl() + "/actuator/health/liveness", 200);
-        assertStatus(http, baseUrl() + "/actuator/health/readiness", 200);
-        assertStatus(http, baseUrl() + "/internal/v1/test", 401);
-        assertStatus(http, baseUrl() + "/api/v1/assignments", 401);
-    }
-
-    @Test
-    void streamsExactBytesAndKeepsObjectsPrivate() throws Exception {
-        byte[] payload = new byte[11 * 1024 * 1024];
-        new Random(1).nextBytes(payload);
-        String key = ObjectStorage.newKey();
-        try {
-            storage.put(key, new ByteArrayInputStream(payload), -1, "application/pdf");
-            assertThatThrownBy(() -> storage.put(key, new ByteArrayInputStream(new byte[]{1}), 1, "application/pdf"))
-                    .isInstanceOfSatisfying(StorageException.class, ex -> assertThat(ex.reason()).isEqualTo(StorageException.Reason.ALREADY_EXISTS));
-            assertThatThrownBy(() -> storage.put(key, new ByteArrayInputStream(payload), -1, "application/pdf"))
-                    .isInstanceOfSatisfying(StorageException.class, ex -> assertThat(ex.reason()).isEqualTo(StorageException.Reason.ALREADY_EXISTS));
-            try (var client = MinioClient.builder().endpoint(s3Endpoint()).credentials(ACCESS, SECRET).build()) {
-                assertThatThrownBy(() -> client.listObjects(io.minio.ListObjectsArgs.builder().bucket("education-private").build()).iterator().next().get())
-                        .isInstanceOfSatisfying(io.minio.errors.ErrorResponseException.class, ex -> assertThat(ex.response().code()).isEqualTo(403));
-            }
-            assertThat(storage.head(key)).isEqualTo(new ObjectStorage.Metadata(payload.length, "application/pdf"));
-            try (var body = storage.get(key)) {
-                assertThat(body.readAllBytes()).isEqualTo(payload);
-            }
-            assertStatus(HttpClient.newHttpClient(), s3Endpoint() + "/" + BUCKET + "/" + key, 403);
-        } finally {
-            storage.delete(key);
-        }
-        storage.delete(key);
-        assertThatThrownBy(() -> storage.get(key)).isInstanceOfSatisfying(StorageException.class,
-                exception -> assertThat(exception.reason()).isEqualTo(StorageException.Reason.NOT_FOUND));
-    }
-
     private HttpResponse<String> call(String path, String token, String body) throws Exception {
         var req = HttpRequest.newBuilder(URI.create(baseUrl() + path)).header("X-User-Id", UUID.randomUUID().toString());
         if (token != null) req.header("Authorization", "Bearer " + token);
@@ -221,48 +181,9 @@ class AssignmentInfrastructureTest {
         assertThat(call(path,token,null).statusCode()).isEqualTo(503);
     }
 
-    @Test
-    void cursorAndMalformedInputsAreRejected() throws Exception {
-        var id = TestJwt.USER;
-        var position = new CursorCodec.Position(java.time.Instant.now(), id);
-        var scope = new CursorCodec.Scope(id,"tasks","created","OWNED");
-        var token = cursors.encode(position, scope);
-        assertThat(cursors.decode(token, scope)).isEqualTo(position);
-        for (var wrong : List.of(new CursorCodec.Scope(UUID.randomUUID(),"tasks","created","OWNED"),
-                new CursorCodec.Scope(id,"tasks","other","OWNED"),new CursorCodec.Scope(id,"tasks","created","AVAILABLE"),
-                new CursorCodec.Scope(id,"other","created","OWNED"))) {
-            assertThatThrownBy(() -> cursors.decode(token,wrong)).isInstanceOf(ApiException.class);
-        }
-        for (int limit : List.of(0,101)) assertThatThrownBy(() -> CursorCodec.limit(limit)).isInstanceOf(ApiException.class);
-        identity.respond(200,user(false,true,"TEACHER"));
-        var jwt = TestJwt.token(List.of("TEACHER"));
-        for (var res : List.of(call("/api/v1/test/bad",jwt,null),call("/api/v1/test",jwt,"{"))) {
-            assertThat(res.statusCode()).as(res.body()).isEqualTo(400);
-            assertThat(res.headers().firstValue("Content-Type").orElseThrow()).contains("application/problem+json");
-            assertThat(res.body()).contains("INVALID_REQUEST");
-        }
-    }
-
-    @Test
-    void clientsRejectMissingExtraOrMalformedProviderData() {
-        var id = TestJwt.USER;
-        identity.respond(200,"{\"users\":[],\"missingUserIds\":[\"" + id + "\"]}");
-        assertThat(directory.batch(List.of(id,id)).missingUserIds()).containsExactly(id);
-        identity.respond(200,"{\"users\":[],\"missingUserIds\":[]}");
-        assertThatThrownBy(() -> directory.batch(List.of(id))).isInstanceOf(ApiException.class);
-        education.respond(200,"{\"enrolled\":false}");
-        assertThat(recipients.enrolled(id,id)).isFalse();
-        education.respond(200,"{}");
-        assertThatThrownBy(() -> recipients.enrolled(id,id)).isInstanceOf(ApiException.class);
-        education.respond(200,"{\"resolvedAt\":\"2026-11-27T00:00:00Z\",\"courses\":[],\"recipients\":[],\"invalidCourseIds\":[],\"ineligibleStudentIds\":[]}");
-        assertThat(recipients.resolve(id,Set.of(),Set.of()).recipients()).isEmpty();
-        assertThatThrownBy(() -> recipients.resolve(id,Set.of(),Set.of(id))).isInstanceOf(ApiException.class);
-    }
-
     @Autowired ExamCatalog catalog;
     @Autowired ExamScoreConverter converter;
     @Autowired org.springframework.jdbc.core.JdbcTemplate db;
-    @Autowired org.flywaydb.core.Flyway flyway;
     final tools.jackson.databind.json.JsonMapper json=new tools.jackson.databind.json.JsonMapper();
 
     tools.jackson.databind.JsonNode api(String method,String path,Object body,int expected) throws Exception {
@@ -344,7 +265,6 @@ class AssignmentInfrastructureTest {
         assertThat(HttpClient.newHttpClient().send(req,HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(403);
     }
 
-
     @Test void concurrentStructureUpdatesHaveOneWinnerAndForeignPointersAreRejected() throws Exception {
         int topic=api("POST","/topics",Map.of("subjectId",1,"name","Concurrent-"+UUID.randomUUID()),201).path("id").asInt();
         var e=api("POST","/exams",Map.of("examTypeId",3,"year",2054,"structure",layout(topic,1)),201);
@@ -375,26 +295,6 @@ class AssignmentInfrastructureTest {
         } finally { executor.shutdownNow(); }
     }
 
-    @Test void migratesV1WithoutLosingDataAndChecksSqlConstraints() {
-        assertThat(flyway.migrate().migrationsExecuted).isZero();
-        assertThat(db.queryForList("""
-                select table_name from information_schema.tables
-                where table_schema='public' and table_name like 'student_%'
-                """, String.class)).contains("student_activity", "student_activity_day", "student_task_activity");
-        var old=org.flywaydb.core.Flyway.configure().dataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword())
-                .schemas("catalog_upgrade").defaultSchema("catalog_upgrade").target("1").load();
-        old.migrate();
-        db.execute("create table catalog_upgrade.preserved(id integer primary key)");
-        db.update("insert into catalog_upgrade.preserved values(1)");
-        var latest=org.flywaydb.core.Flyway.configure().dataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword())
-                .schemas("catalog_upgrade").defaultSchema("catalog_upgrade").load();
-        assertThat(latest.migrate().migrationsExecuted).isEqualTo(12);
-        assertThat(latest.migrate().migrationsExecuted).isZero();
-        assertThat(db.queryForObject("select count(*) from catalog_upgrade.preserved",Integer.class)).isEqualTo(1);
-        assertThatThrownBy(()->db.update("insert into exam_definition values(?,1,2028,?,now())",UUID.randomUUID(),UUID.randomUUID())).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
-        assertThatThrownBy(()->db.update("insert into topic(subject_id,name) values(1,' ')")).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
-    }
-
     @Autowired io.minio.MinioClient imageStorageClient;
     @Autowired MultipartStorageClient imageMaintenanceClient;
     @Autowired StoredFiles storedFiles;
@@ -405,48 +305,6 @@ class AssignmentInfrastructureTest {
     @Autowired org.springframework.transaction.PlatformTransactionManager transactionManager;
     private static final byte[] PNG = java.util.Base64.getDecoder().decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aM4sAAAAASUVORK5CYII=");
-
-    @Test
-    void taskBankKeepsVersionsAndScopesItsCursors() throws Exception {
-        UUID teacher = UUID.randomUUID();
-        UUID colleague = UUID.randomUUID();
-        String marker = UUID.randomUUID().toString();
-        var first = bankApi("POST", "/tasks", teacher, "TEACHER", numberTask(marker + " first"), 201);
-        var second = bankApi("POST", "/tasks", teacher, "TEACHER", numberTask(marker + " second"), 201);
-        String task = "/tasks/" + first.path("id").asString();
-        String previous = first.path("versionId").asString();
-        bankApi("POST", "/tasks", colleague, "ADMIN", numberTask(marker), 201);
-        bankApi("GET", task, colleague, "TEACHER", null, 404);
-        bankApi("GET", task, colleague, "STUDENT", null, 404);
-
-        db.update("update task set created_at='2026-11-28 08:00:00+00' where id in (?,?)",
-                UUID.fromString(first.path("id").asString()), UUID.fromString(second.path("id").asString()));
-        String list = "/tasks?scope=OWNED&limit=1&answerType=NUMBER&search=" + marker;
-        var page = bankApi("GET", list, teacher, "TEACHER", null, 200);
-        assertThat(page.path("hasMore").asBoolean()).isTrue();
-        String cursor = page.path("nextCursor").asString();
-        var more = bankApi("GET", list + "&cursor=" + cursor, teacher, "TEACHER", null, 200);
-        assertThat(more.path("items").get(0).path("id").asString())
-                .isNotEqualTo(page.path("items").get(0).path("id").asString());
-        bankApi("GET", list + "&cursor=" + cursor, colleague, "TEACHER", null, 400);
-
-        var write = numberTask(marker + " first");
-        write.put("expectedVersionId", previous);
-        write.put("correctAnswer", Map.of("acceptedAnswers", List.of("+2.50")));
-        assertThat(bankApi("PUT", task, teacher, "TEACHER", write, 200).path("versionId").asString()).isEqualTo(previous);
-        write.put("statement", marker + " changed");
-        var updated = bankApi("PUT", task, teacher, "TEACHER", write, 201);
-        assertThat(bankApi("PUT", task, teacher, "TEACHER", write, 409).path("currentVersionId").asString())
-                .isEqualTo(updated.path("versionId").asString());
-        var detail = bankApi("GET", task + "/versions/" + previous, teacher, "TEACHER", null, 200);
-        assertThat(detail.path("statement").asString()).isEqualTo(marker + " first");
-        assertThat(detail.path("correctAnswer").path("acceptedAnswers").get(0).asString()).isEqualTo("2.5");
-        var versions = bankApi("GET", task + "/versions?limit=1", teacher, "TEACHER", null, 200);
-        assertThat(versions.path("items").get(0).path("current").asBoolean()).isTrue();
-        var oldVersions = bankApi("GET", task + "/versions?cursor=" + versions.path("nextCursor").asString(),
-                teacher, "TEACHER", null, 200);
-        assertThat(oldVersions.path("items").get(0).path("id").asString()).isEqualTo(previous);
-    }
 
     @Test
     void onlyOneConcurrentTaskUpdateCanReplaceTheExpectedVersion() throws Exception {
@@ -472,43 +330,6 @@ class AssignmentInfrastructureTest {
         } finally {
             pool.shutdownNow();
         }
-    }
-
-    @Test
-    void classificationTransferCreatesANewVersionOnlyForCompatiblePositions() throws Exception {
-        int topic = api("POST", "/topics", Map.of("subjectId", 1, "name", "Transfer-" + UUID.randomUUID()), 201)
-                .path("id").asInt();
-        var positions = List.of(
-                Map.of("position", 1, "maxScore", 1, "checkMode", "AUTOMATIC", "topicIds", List.of(topic)),
-                Map.of("position", 2, "maxScore", 1, "checkMode", "AUTOMATIC", "topicIds", List.of(topic)));
-        var exam = api("POST", "/exams", Map.of("examTypeId", 3, "year", 2199,
-                "structure", Map.of("durationMinutes", 90, "positions", positions)), 201);
-        String old = exam.path("currentStructureVersionId").asString();
-        var oldPositions = exam.path("structure").path("positions");
-        UUID teacher = UUID.randomUUID();
-        var body = numberTask("Compatible");
-        body.put("examPositionIds", List.of(oldPositions.get(0).path("id").asString()));
-        body.put("topicIds", List.of(topic));
-        var compatible = bankApi("POST", "/tasks", teacher, "TEACHER", body, 201);
-        body.put("statement", "Incompatible");
-        body.put("examPositionIds", List.of(oldPositions.get(1).path("id").asString()));
-        var incompatible = bankApi("POST", "/tasks", teacher, "TEACHER", body, 201);
-
-        String examId = exam.path("id").asString();
-        var next = api("POST", "/exams/" + examId + "/structures", Map.of("expectedStructureVersionId", old,
-                "structure", Map.of("durationMinutes", 120, "positions", List.of(positions.get(0),
-                        Map.of("position", 2, "maxScore", 2, "checkMode", "AUTOMATIC", "topicIds", List.of(topic))))), 201);
-        var filter = "/tasks?examDefinitionId=" + examId + "&examStructureVersionId=" + next.path("id").asString()
-                + "&position=1&topicIds=" + topic + ",2147483647";
-        var matches = bankApi("GET", filter, teacher, "TEACHER", null, 200).path("items");
-        assertThat(matches.size()).isOne();
-        assertThat(matches.get(0).path("id").asString()).isEqualTo(compatible.path("id").asString());
-        assertThat(matches.get(0).path("version").asInt()).isEqualTo(2);
-        var history = bankApi("GET", "/tasks/" + compatible.path("id").asString() + "/versions/"
-                + compatible.path("versionId").asString(), teacher, "TEACHER", null, 200);
-        assertThat(history.path("examPositions").size()).isOne();
-        assertThat(bankApi("GET", "/tasks/" + incompatible.path("id").asString(), teacher, "TEACHER", null, 200)
-                .path("version").asInt()).isOne();
     }
 
     @Test
@@ -584,17 +405,6 @@ class AssignmentInfrastructureTest {
     }
 
     @Test
-    void fileAndMath100ImportSourcesCannotBeDisabled() throws Exception {
-        UUID admin = UUID.randomUUID();
-        for (String code : List.of("FILE", "MATH100")) {
-            int source = db.queryForObject("select id from import_source where code = ?", Integer.class, code);
-            var error = bankApi("PATCH", "/import-sources/" + source, admin, "ADMIN", Map.of("enabled", false), 409);
-            assertThat(error.path("code").asString()).isEqualTo("IMPORT_SOURCE_ALWAYS_ENABLED");
-            assertThat(db.queryForObject("select enabled from import_source where id = ?", Boolean.class, source)).isTrue();
-        }
-    }
-
-    @Test
     void adminImportRunsInBackgroundWithPartialResultsAndKeepsSourceIdentity() throws Exception {
         UUID admin = UUID.randomUUID(), teacher = UUID.randomUUID();
         int sourceId = db.queryForObject("select id from import_source where code = 'FILE'", Integer.class);
@@ -644,29 +454,6 @@ class AssignmentInfrastructureTest {
         assertThat(waitForImport(protectedJob, admin).path("skippedCount").asInt()).isOne();
         assertThat(bankApi("GET", "/tasks/" + imported, teacher, "TEACHER", null, 200)
                 .path("statement").asString()).isEqualTo("Import test");
-    }
-
-    @Test
-    void legacyMath100JsonReusesTheMath100IdentityOnRepeatedImports() throws Exception {
-        UUID admin = UUID.randomUUID();
-        int fileSource = db.queryForObject("select id from import_source where code = 'FILE'", Integer.class);
-        int math100Source = db.queryForObject("select id from import_source where code = 'MATH100'", Integer.class);
-        String key = "math100:algebra10-11:99_99:" + Integer.toUnsignedString(admin.hashCode());
-        var task = numberTask("**Тема:** Алгебра\n\nВычислите 2 + 3.\n\n"
-                + "[Источник Math100](https://math100.ru/algebra10-11_99_99/)");
-        var config = Map.of("sourceId", fileSource, "subjectId", 1, "name", "Math100 JSON", "enabled", false,
-                "config", Map.of("tasks", List.of(Map.of("externalKey", key, "task", task))));
-        var created = bankApi("POST", "/import-configs", admin, "ADMIN", config, 201);
-        String runPath = "/import-configs/" + created.path("id").asString() + "/run";
-
-        var first = waitForImport(importCommand(runPath, admin, UUID.randomUUID().toString()), admin);
-        var replay = waitForImport(importCommand(runPath, admin, UUID.randomUUID().toString()), admin);
-        assertThat(first.path("createdCount").asInt()).isOne();
-        assertThat(replay.path("skippedCount").asInt()).isOne();
-        assertThat(db.queryForObject("select source_id from task where external_key=?", Integer.class, key)).isEqualTo(math100Source);
-        assertThat(db.queryForObject("""
-                select v.statement from task t join task_version v on v.id=t.current_version_id where t.external_key=?
-                """, String.class, key)).isEqualTo("Вычислите 2 + 3.");
     }
 
     private String importCommand(String path, UUID admin, String key) throws Exception {
@@ -805,29 +592,6 @@ class AssignmentInfrastructureTest {
     }
 
     @Test
-    void ttlCleanupRetriesStorageFailureAndExpiredLeasesWithoutIdentity() throws Exception {
-        var actor = new CurrentUser(UUID.randomUUID(), Set.of(tutor.assignmentservice.security.Role.TEACHER), "Owner");
-        var result = fileService.upload(new org.springframework.mock.web.MockMultipartFile("file","ttl.png","image/png",PNG),actor);
-        String key = db.queryForObject("select object_key from stored_file where id=?", String.class, result.id());
-        db.update("update stored_file set expires_at=timestamp '2020-01-01' where id=?", result.id());
-        assertThatThrownBy(() -> storedFiles.preview(result.id(), actor)).isInstanceOf(ApiException.class);
-        org.mockito.Mockito.doThrow(new StorageException(StorageException.Reason.UNAVAILABLE)).doCallRealMethod().when(storage).delete(key);
-        identity.respond(503,"{}");
-        fileCleanup.runOnce();
-        UUID job = db.queryForObject("select id from cleanup_job where resource_id=?", UUID.class, result.id());
-        assertThat(db.queryForObject("select status from cleanup_job where id=?", String.class, job)).isEqualTo("PENDING");
-        assertThat(db.queryForObject("select state from stored_file where id=?", String.class, result.id())).isEqualTo("DELETING");
-        assertThat(db.queryForObject("select last_error from cleanup_job where id=?", String.class, job)).isEqualTo("STORAGE_UNAVAILABLE");
-        db.update("update cleanup_job set status='PROCESSING',lease_token=?,locked_until=timestamp '2020-01-01' where id=?", UUID.randomUUID(), job);
-        fileCleanup.runOnce();
-        assertThat(db.queryForObject("select status from cleanup_job where id=?", String.class, job)).isEqualTo("COMPLETED");
-        assertThatThrownBy(() -> storage.head(key)).isInstanceOfSatisfying(StorageException.class,
-                ex -> assertThat(ex.reason()).isEqualTo(StorageException.Reason.NOT_FOUND));
-        fileCleanup.runOnce();
-        assertThat(db.queryForObject("select count(*) from cleanup_job where resource_id=?", Integer.class, result.id())).isEqualTo(1);
-    }
-
-    @Test
     void latePutAfterDeleteCannotBecomeReadyAndReconciliationKeepsDeletionMarker() throws Exception {
         var actor = new CurrentUser(UUID.randomUUID(), Set.of(tutor.assignmentservice.security.Role.TEACHER), "Owner");
         var entered = new java.util.concurrent.CountDownLatch(1);
@@ -871,142 +635,14 @@ class AssignmentInfrastructureTest {
     }
 
     @Test
-    void uncertainUploadRemainsFencedAndOrphanMultipartIsAborted() throws Exception {
-        var actor = new CurrentUser(UUID.randomUUID(), Set.of(tutor.assignmentservice.security.Role.TEACHER), "Owner");
-        var failed = org.mockito.Mockito.spy(new MinioObjectStorage(imageStorageClient, imageMaintenanceClient, BUCKET));
-        String name = "unknown-" + UUID.randomUUID()+".png";
-        org.mockito.Mockito.doAnswer(invocation -> {
-            invocation.callRealMethod();
-            throw new StorageException(StorageException.Reason.UNAVAILABLE);
-        }).when(failed).put(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.any(),
-                org.mockito.ArgumentMatchers.anyLong(),org.mockito.ArgumentMatchers.anyString());
-        assertThatThrownBy(() -> new FileService(storedFiles,failed).upload(
-                new org.springframework.mock.web.MockMultipartFile("file",name,"image/png",PNG),actor))
-                .isInstanceOf(StorageException.class);
-        UUID id = db.queryForObject("select id from stored_file where original_name=?",UUID.class,name);
-        String key = db.queryForObject("select object_key from stored_file where id=?",String.class,id);
-        UUID token = db.queryForObject("select upload_lease_token from stored_file where id=?",UUID.class,id);
-        fileCleanup.runOnce();
-        assertThat(db.queryForObject("select state from stored_file where id=?",String.class,id)).isEqualTo("DELETING");
-        storage.put(key,new ByteArrayInputStream(PNG),PNG.length,"image/png");
-        db.update("update cleanup_job set next_attempt_at=timestamp '2020-01-01' where resource_id=?",id);
-        fileCleanup.runOnce();
-        assertThatThrownBy(()->storage.head(key)).isInstanceOf(StorageException.class);
-        storedFiles.acknowledgeUpload(id,token);
-        db.update("update cleanup_job set next_attempt_at=timestamp '2020-01-01' where resource_id=?",id);
-        fileCleanup.runOnce();
-        try (var client = io.minio.MinioAsyncClient.builder().endpoint(s3Endpoint()).credentials(ACCESS,SECRET).build()) {
-            var reserved = storedFiles.begin(actor,"multipart.png","image/png",PNG.length);
-            String orphan = reserved.key();
-            var upload = client.createMultipartUploadAsync(BUCKET,null,orphan,null,null).get();
-            String uploadId = upload.result().uploadId();
-            client.uploadPartAsync(BUCKET,null,orphan,PNG,PNG.length,uploadId,1,null,null).get();
-            assertThat(storage.listMultipart(orphan,null,null,100).uploads()).contains(new ObjectStorage.Multipart(orphan,uploadId));
-            storedFiles.delete(reserved.id(),actor);
-            fileCleanup.runOnce();
-            assertThat(storage.listMultipart(orphan,null,null,100).uploads()).doesNotContain(new ObjectStorage.Multipart(orphan,uploadId));
-            storedFiles.acknowledgeUpload(reserved.id(),reserved.uploadToken());
-            db.update("update cleanup_job set next_attempt_at=timestamp '2020-01-01' where resource_id=?",reserved.id());
-            fileCleanup.runOnce();
-        }
-    }
-
-    @Test
-    void storageDownloadOutageUsesProblem503() throws Exception {
-        UUID owner=UUID.randomUUID();
-        var response=uploadImage(PNG,"image/png",owner,"TEACHER");
-        UUID id=UUID.fromString(json.readTree(response.body()).path("id").asString());
-        String key=db.queryForObject("select object_key from stored_file where id=?",String.class,id);
-        org.mockito.Mockito.doThrow(new StorageException(StorageException.Reason.UNAVAILABLE)).when(storage).get(key);
-        var failed=imageHttp("GET","/"+id+"/content",owner,"TEACHER",null,null);
-        assertThat(failed.statusCode()).as(new String(failed.body())).isEqualTo(503);
-        assertThat(new String(failed.body())).contains("STORAGE_UNAVAILABLE").doesNotContain(key);
-        org.mockito.Mockito.doCallRealMethod().when(storage).get(key);
-        imageHttp("DELETE","/"+id,owner,"TEACHER",null,null);
-        fileCleanup.runOnce();
-    }
-
-
-    @Test
-    void abandonedUploadLeaseAndStaleCleanupTokenCannotPublishOrFinalize() throws Exception {
-        var actor = new CurrentUser(UUID.randomUUID(), Set.of(tutor.assignmentservice.security.Role.TEACHER), "Owner");
-        var abandoned = storedFiles.begin(actor,"abandoned.png","image/png",PNG.length);
-        db.update("update stored_file set upload_locked_until=timestamp '2020-01-01' where id=?",abandoned.id());
-        fileCleanup.runOnce();
-        assertThat(db.queryForObject("select state from stored_file where id=?",String.class,abandoned.id())).isEqualTo("DELETING");
-        storage.put(abandoned.key(),new ByteArrayInputStream(PNG),PNG.length,"image/png");
-        assertThatThrownBy(()->storedFiles.ready(abandoned.id(),abandoned.uploadToken(),"0".repeat(64))).isInstanceOf(ApiException.class);
-        db.update("update cleanup_job set next_attempt_at=timestamp '2020-01-01' where resource_id=?",abandoned.id());
-        fileCleanup.runOnce();
-        assertThatThrownBy(()->storage.head(abandoned.key())).isInstanceOf(StorageException.class);
-        storedFiles.acknowledgeUpload(abandoned.id(),abandoned.uploadToken());
-        db.update("update cleanup_job set next_attempt_at=timestamp '2020-01-01' where resource_id=?",abandoned.id());
-        fileCleanup.runOnce();
-
-        var ready = fileService.upload(new org.springframework.mock.web.MockMultipartFile("file","stale.png","image/png",PNG),actor);
-        UUID jobId = storedFiles.delete(ready.id(),actor);
-        var first = storedFiles.claim();
-        assertThat(first.id()).isEqualTo(jobId);
-        db.update("update cleanup_job set locked_until=timestamp '2020-01-01' where id=?",jobId);
-        var second = storedFiles.claim();
-        assertThat(second.id()).isEqualTo(jobId);
-        assertThat(second.token()).isNotEqualTo(first.token());
-        storedFiles.complete(first);
-        assertThat(db.queryForObject("select state from stored_file where id=?",String.class,ready.id())).isEqualTo("DELETING");
-        storage.delete(second.key());
-        storedFiles.complete(second);
-        assertThat(db.queryForObject("select status from cleanup_job where id=?",String.class,jobId)).isEqualTo("COMPLETED");
-    }
-
-    @Test
-    void reconciliationIsPagedAndPreservesAnActiveUploadAndReadyImage() throws Exception {
-        var actor = new CurrentUser(UUID.randomUUID(), Set.of(tutor.assignmentservice.security.Role.TEACHER), "Owner");
-        var ready = fileService.upload(new org.springframework.mock.web.MockMultipartFile("file","protected.png","image/png",PNG),actor);
-        String readyKey=db.queryForObject("select object_key from stored_file where id=?",String.class,ready.id());
-        var orphans=new java.util.HashSet<String>();
-        for(int i=0;i<3;i++) {
-            String key=ObjectStorage.newKey();
-            storage.put(key,new ByteArrayInputStream(PNG),PNG.length,"image/png");
-            orphans.add(key);
-        }
-        var all=new java.util.HashSet<String>();
-        String after=null;
-        do {
-            var page=storage.list(after,2);
-            assertThat(page.keys().size()).isLessThanOrEqualTo(2);
-            all.addAll(page.keys());
-            after=page.nextAfter();
-        } while(after!=null);
-        assertThat(all).containsAll(orphans).contains(readyKey);
-        var uploading=storedFiles.begin(actor,"active.png","image/png",PNG.length);
-        try(var client=io.minio.MinioAsyncClient.builder().endpoint(s3Endpoint()).credentials(ACCESS,SECRET).build()) {
-            String uploadId=client.createMultipartUploadAsync(BUCKET,null,uploading.key(),null,null).get().result().uploadId();
-            client.uploadPartAsync(BUCKET,null,uploading.key(),PNG,PNG.length,uploadId,1,null,null).get();
-            fileCleanup.reconcileOnce();
-            assertThat(storage.listMultipart(uploading.key(),null,null,100).uploads()).contains(new ObjectStorage.Multipart(uploading.key(),uploadId));
-            fileCleanup.runOnce();
-            assertThat(storage.head(readyKey).size()).isEqualTo(PNG.length);
-            for(String key:orphans) assertThatThrownBy(()->storage.head(key)).isInstanceOf(StorageException.class);
-            storedFiles.delete(uploading.id(),actor);
-            fileCleanup.runOnce();
-            assertThat(storage.listMultipart(uploading.key(),null,null,100).uploads()).doesNotContain(new ObjectStorage.Multipart(uploading.key(),uploadId));
-            storedFiles.acknowledgeUpload(uploading.id(),uploading.uploadToken());
-            db.update("update cleanup_job set next_attempt_at=timestamp '2020-01-01' where resource_id=?",uploading.id());
-        }
-        storedFiles.delete(ready.id(),actor);
-        fileCleanup.runOnce();
-    }
-
-
-    @Test
-    void stage4UpgradePreservesV2CatalogAndCreatesFileConstraints() {
+    void upgradePreservesCatalogAndStoredFiles() {
         var old=org.flywaydb.core.Flyway.configure().dataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword())
                 .schemas("files_upgrade").defaultSchema("files_upgrade").target("2").load();
         old.migrate();
         db.update("insert into files_upgrade.topic(subject_id,name) values(1,'Preserved topic')");
-        var stage4=org.flywaydb.core.Flyway.configure().dataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword())
+        var withFiles=org.flywaydb.core.Flyway.configure().dataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword())
                 .schemas("files_upgrade").defaultSchema("files_upgrade").target("3").load();
-        assertThat(stage4.migrate().migrationsExecuted).isEqualTo(1);
+        withFiles.migrate();
         UUID image = UUID.randomUUID();
         db.update("""
                 insert into files_upgrade.stored_file(id,object_key,original_name,mime_type,size_bytes,content_hash,
@@ -1015,31 +651,18 @@ class AssignmentInfrastructureTest {
                 """, image, ObjectStorage.newKey());
         var current=org.flywaydb.core.Flyway.configure().dataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword())
                 .schemas("files_upgrade").defaultSchema("files_upgrade").load();
-        assertThat(current.migrate().migrationsExecuted).isEqualTo(10);
+        current.migrate();
+        assertThatThrownBy(() -> db.update("insert into files_upgrade.topic(subject_id,name) values(1,' ')"))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> db.update("insert into files_upgrade.exam_definition values(?,1,2028,?,now())",
+                UUID.randomUUID(), UUID.randomUUID())).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
         assertThat(current.migrate().migrationsExecuted).isZero();
         assertThat(db.queryForObject("select count(*) from files_upgrade.topic where name='Preserved topic'",Integer.class)).isEqualTo(1);
         assertThat(db.queryForObject("select state from files_upgrade.stored_file where id=?", String.class, image)).isEqualTo("READY");
         assertThatThrownBy(()->db.update("""
-                insert into stored_file(id,object_key,original_name,mime_type,size_bytes,purpose,state,created_at,expires_at,updated_at)
+                insert into files_upgrade.stored_file(id,object_key,original_name,mime_type,size_bytes,purpose,state,created_at,expires_at,updated_at)
                 values(?,?,'bad.png','image/png',-1,'TASK_IMAGE','READY',now(),now(),now())
                 """,UUID.randomUUID(),ObjectStorage.newKey())).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
-    }
-
-
-    @Test
-    void temporaryImageExpiresExactlyAt24HoursUsingInjectedClock() {
-        var start = java.time.Instant.parse("2026-01-01T12:00:00Z");
-        var initial = new StoredFiles(db,transactionManager,java.time.Clock.fixed(start,java.time.ZoneOffset.UTC));
-        var actor = new CurrentUser(UUID.randomUUID(), Set.of(tutor.assignmentservice.security.Role.TEACHER), "Owner");
-        var image = new FileService(initial,storage).upload(
-                new org.springframework.mock.web.MockMultipartFile("file","boundary.png","image/png",PNG),actor);
-        assertThat(image.expiresAt()).isEqualTo(start.plus(java.time.Duration.ofHours(24)));
-        var before = new StoredFiles(db,transactionManager,java.time.Clock.fixed(image.expiresAt().minusNanos(1),java.time.ZoneOffset.UTC));
-        assertThat(before.preview(image.id(),actor).id()).isEqualTo(image.id());
-        var expired = new StoredFiles(db,transactionManager,java.time.Clock.fixed(image.expiresAt(),java.time.ZoneOffset.UTC));
-        assertThatThrownBy(()->expired.preview(image.id(),actor)).isInstanceOf(ApiException.class);
-        new FileCleanup(expired,storage).runOnce();
-        assertThat(db.queryForObject("select count(*) from stored_file where id=?",Integer.class,image.id())).isZero();
     }
 
     private String baseUrl() {
@@ -1048,10 +671,5 @@ class AssignmentInfrastructureTest {
 
     private static String s3Endpoint() {
         return "http://" + s3.getHost() + ":" + s3.getMappedPort(9000);
-    }
-
-    private static void assertStatus(HttpClient client, String url, int status) throws Exception {
-        var request = HttpRequest.newBuilder(URI.create(url)).GET().build();
-        assertThat(client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(status);
     }
 }

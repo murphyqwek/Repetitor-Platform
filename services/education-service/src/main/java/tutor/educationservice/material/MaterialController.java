@@ -1,5 +1,6 @@
 package tutor.educationservice.material;
 
+import lombok.RequiredArgsConstructor;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.net.URI;
@@ -17,6 +18,7 @@ import tutor.educationservice.integration.storage.FileDownload;
 
 @RestController
 @RequestMapping("/api/v1/materials")
+@RequiredArgsConstructor
 public class MaterialController {
     public record NewFolder(@NotBlank String name, UUID parentId, UUID teacherId) {}
     public record Rename(@NotBlank String name) {}
@@ -25,12 +27,6 @@ public class MaterialController {
     private final MaterialService materials;
     private final FileDownload downloads;
     private final MaterialDeletionService deletions;
-
-    public MaterialController(MaterialService materials, FileDownload downloads, MaterialDeletionService deletions) {
-        this.materials = materials;
-        this.downloads = downloads;
-        this.deletions = deletions;
-    }
 
     @GetMapping
     public ResponseEntity<MaterialService.Contents> list(@RequestParam(defaultValue = "root") String parentId,

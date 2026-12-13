@@ -1,5 +1,6 @@
 package tutor.educationservice.schedule;
 
+import lombok.RequiredArgsConstructor;
 import java.time.*;
 import java.util.*;
 import org.springframework.http.HttpStatus;
@@ -11,6 +12,7 @@ import tutor.educationservice.security.CurrentUser;
 import tutor.educationservice.security.Role;
 
 @Service
+@RequiredArgsConstructor
 public class CalendarService {
     public static final ZoneId ZONE = ZoneId.of("Europe/Moscow");
     private final SingleLessonRepository lessons;
@@ -18,15 +20,8 @@ public class CalendarService {
     private final LessonSeriesRepository series;
     private final LessonExceptionRepository exceptions;
 
-    public CalendarService(SingleLessonRepository lessons, CourseService courses, LessonSeriesRepository series, LessonExceptionRepository exceptions) {
-        this.lessons = lessons;
-        this.courses = courses;
-        this.series = series;
-        this.exceptions = exceptions;
-    }
-
     public record Calendar(String month, String timeZone, List<LessonDto> lessons) {}
-    public record LessonAccess(UUID actorId, String displayName, boolean owner, boolean administrator,
+    public record LessonAccess(UUID actorId, String displayName, boolean owner,
                                UUID teacherId, String courseTitle, String meetingUrl, Instant startsAt, Instant endsAt) {}
 
     @Transactional(readOnly = true)
@@ -34,11 +29,10 @@ public class CalendarService {
         var course = courses.get(courseId);
         var actor = CurrentUser.get();
         boolean owner = actor.roles().contains(Role.TEACHER) && actor.id().equals(course.teacherId());
-        boolean administrator = actor.roles().contains(Role.ADMIN);
-        if (!owner && !administrator && !actor.roles().contains(Role.STUDENT)) throw missingLesson();
+        if (!owner && !courses.enrolled(courseId)) throw missingLesson();
 
         var lesson = occurrence(courseId, lessonId, originalDate);
-        return new LessonAccess(actor.id(), actor.displayName(), owner, administrator, course.teacherId(),
+        return new LessonAccess(actor.id(), actor.displayName(), owner, course.teacherId(),
                 course.title(), course.meetingUrl(), lesson.startsAt(), lesson.endsAt());
     }
 

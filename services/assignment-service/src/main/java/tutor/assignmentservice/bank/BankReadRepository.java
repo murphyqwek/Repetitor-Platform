@@ -1,5 +1,6 @@
 package tutor.assignmentservice.bank;
 
+import lombok.RequiredArgsConstructor;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Tuple;
 import java.time.Instant;
@@ -16,6 +17,7 @@ import tutor.assignmentservice.exam.CatalogDtos.TopicLabel;
 import static tutor.assignmentservice.bank.BankDtos.*;
 
 @Repository
+@RequiredArgsConstructor
 class BankReadRepository {
     private static final String SUMMARIES = """
             select t.id,t.created_at,t.subject_id,t.external_key,s.code,
@@ -25,10 +27,6 @@ class BankReadRepository {
             """;
 
     private final EntityManager entities;
-
-    BankReadRepository(EntityManager entities) {
-        this.entities = entities;
-    }
 
     List<Summary> list(Filter filter, UUID actor, boolean admin, boolean teacher,
                        CursorCodec.Position from, int limit) {

@@ -1,5 +1,6 @@
 package tutor.assignmentservice.imports;
 
+import lombok.RequiredArgsConstructor;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -14,6 +15,7 @@ import tutor.assignmentservice.bank.TaskBank;
 import tutor.assignmentservice.outbox.AssignmentOutbox;
 
 @Service
+@RequiredArgsConstructor
 class ImportExecution {
     private static final Duration LEASE = Duration.ofSeconds(90);
     record Claim(UUID id, UUID lease, List<JsonNode> items, String sourceCode, JsonNode math100Request) {}
@@ -25,17 +27,6 @@ class ImportExecution {
     private final AssignmentOutbox outbox;
     private final ObjectMapper json;
     private final Clock clock;
-
-    ImportExecution(ImportJobRepository jobs, ImportSourceRepository sources, ImportJobErrorRepository errors,
-                    TaskBank bank, AssignmentOutbox outbox, ObjectMapper json, Clock clock) {
-        this.jobs = jobs;
-        this.sources = sources;
-        this.errors = errors;
-        this.bank = bank;
-        this.outbox = outbox;
-        this.json = json;
-        this.clock = clock;
-    }
 
     @Transactional
     public void recoverExpired() {

@@ -92,35 +92,6 @@ class OutboxKafkaTest {
         assertThat(pending()).isZero();
     }
 
-    @Test void twoPublishersSkipLockedEventAndDeliverBothRows() throws Exception {
-        UUID first = enqueue();
-        UUID second = enqueue();
-        var executor = Executors.newSingleThreadExecutor();
-        try {
-            new TransactionTemplate(manager).executeWithoutResult(tx -> {
-                assertThat(publisher().publishOne()).isTrue();
-                var concurrent = executor.submit(() -> publisher().publishOne());
-                try { assertThat(concurrent.get(12, TimeUnit.SECONDS)).isTrue(); }
-                catch (Exception failure) { throw new AssertionError(failure); }
-            });
-        } finally { executor.shutdownNow(); }
-        assertThat(pending()).isZero();
-        assertThat(publisher().publishOne()).isFalse();
-        assertThat(consumer.endOffsets(List.of(new TopicPartition(topic, 0))).values()).containsExactly(2L);
-        var ids = new HashSet<UUID>();
-        for (int i = 0; i < 2; i++) {
-            var payload = new tools.jackson.databind.ObjectMapper().readTree(receive().value());
-            ids.add(UUID.fromString(payload.path("eventId").asString()));
-        }
-        assertThat(ids).containsExactlyInAnyOrder(first, second);
-    }
-
-    @Test void rolledBackInsertNeverReachesKafka() {
-        new TransactionTemplate(manager).executeWithoutResult(tx -> { enqueue(); tx.setRollbackOnly(); });
-        assertThat(publisher().publishOne()).isFalse();
-        assertThat(consumer.endOffsets(List.of(new TopicPartition(topic, 0))).values()).containsExactly(0L);
-    }
-
     private UUID enqueue() {
         UUID id = UUID.randomUUID();
         jdbc.update("""

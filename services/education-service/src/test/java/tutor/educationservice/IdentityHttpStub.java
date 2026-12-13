@@ -10,7 +10,9 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
 final class IdentityHttpStub implements AutoCloseable {
-    record Person(UUID id, List<String> roles, boolean blocked) {}
+    record Person(UUID id, List<String> roles, boolean blocked, UUID parent) {
+        Person(UUID id, List<String> roles, boolean blocked) { this(id, roles, blocked, null); }
+    }
 
     final Map<UUID, Person> people = new ConcurrentHashMap<>();
     final AtomicInteger lookups = new AtomicInteger();
@@ -54,7 +56,8 @@ final class IdentityHttpStub implements AutoCloseable {
             } else { reply(exchange, 404, "{}"); return; }
             if (person == null) { reply(exchange, 404, "{}"); return; }
             reply(exchange, 200, "{\"id\":\"" + person.id() + "\",\"firstName\":\"" + firstName + "\",\"surname\":\"Иванов\",\"roles\":[\""
-                    + String.join("\",\"", person.roles()) + "\"],\"blocked\":" + person.blocked() + ",\"nameRequested\":true}");
+                    + String.join("\",\"", person.roles()) + "\"],\"blocked\":" + person.blocked() + ",\"nameRequested\":true,\"parentIds\":["
+                    + (person.parent() == null ? "" : "\"" + person.parent() + "\"") + "]}");
         } catch (Exception exception) {
             reply(exchange, 500, "{}");
         } finally {

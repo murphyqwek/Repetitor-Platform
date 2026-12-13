@@ -26,6 +26,7 @@ public class SecurityConfiguration {
         return http.authorizeHttpRequests(auth -> auth
                 .requestMatchers(HttpMethod.GET, "/ws").permitAll()
                 .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/liveness", "/actuator/health/readiness").permitAll()
+                .requestMatchers("/api/v1/family-chats/**").hasAnyRole("TEACHER", "STUDENT", "PARENT")
                 .requestMatchers("/api/v1/**").hasAnyRole("TEACHER", "STUDENT", "ADMIN")
                 .anyRequest().denyAll())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))

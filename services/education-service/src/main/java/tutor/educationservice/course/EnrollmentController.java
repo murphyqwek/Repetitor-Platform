@@ -1,5 +1,6 @@
 package tutor.educationservice.course;
 
+import lombok.RequiredArgsConstructor;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.net.URI;
@@ -11,10 +12,9 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/v1/courses/{courseId}/students")
+@RequiredArgsConstructor
 public class EnrollmentController {
     private final EnrollmentService enrollment;
-
-    public EnrollmentController(EnrollmentService enrollment) { this.enrollment = enrollment; }
 
     public record EnrollRequest(@NotNull UUID studentId, Boolean confirmConflicts) {}
     public record PermissionsRequest(@NotNull Boolean canSendMessages) {}

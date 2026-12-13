@@ -1,5 +1,6 @@
 package tutor.educationservice.outbox;
 
+import lombok.RequiredArgsConstructor;
 import java.time.Clock;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
@@ -11,16 +12,11 @@ import tutor.educationservice.schedule.LessonDto;
 import tutor.educationservice.schedule.SeriesDto;
 
 @Service
+@RequiredArgsConstructor
 public class OutboxWriter {
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
     private final Clock clock;
-
-    public OutboxWriter(JdbcTemplate jdbc, ObjectMapper mapper, Clock clock) {
-        this.jdbc = jdbc;
-        this.mapper = mapper;
-        this.clock = clock;
-    }
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void moved(LessonDto old, LessonDto current, String reason) {

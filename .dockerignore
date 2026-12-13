@@ -11,6 +11,10 @@ dev_secrets
 **/.gradle
 **/build
 **/bin
+**/*.log
+**/__pycache__
+**/.pytest_cache
+docs
 **/*.tsbuildinfo
 **/*.pem
 **/*.key

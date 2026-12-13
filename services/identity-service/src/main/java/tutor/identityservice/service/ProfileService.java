@@ -1,7 +1,6 @@
 package tutor.identityservice.service;
 
 import java.util.*;
-import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
@@ -26,10 +25,11 @@ public class ProfileService {
     }
 
     public ProfileDTO profile(UUID id) {
-        var user = user(id);
-        var userRoles = roles.findAllById_UserId(id).stream().map(r -> r.getId().getRole()).collect(Collectors.toSet());
-        Short grade = students.findById(id).map(StudentProfile::getSchoolGrade).orElse(null);
-        return new ProfileDTO(id, user.getLogin(), user.getFirstName(), user.getSurname(), user.getPatronymic(),
+        return profile(user(id), roles.rolesOf(id), students.findById(id).map(StudentProfile::getSchoolGrade).orElse(null));
+    }
+
+    private ProfileDTO profile(AppUser user, Set<Role> userRoles, Short grade) {
+        return new ProfileDTO(user.getId(), user.getLogin(), user.getFirstName(), user.getSurname(), user.getPatronymic(),
                 userRoles, user.isBlocked(), user.getCreatedAt(), user.isNameRequested(), grade);
     }
 
@@ -56,6 +56,11 @@ public class ProfileService {
     }
 
     public List<ProfileDTO> children(UUID parentId) {
-        return links.findAllById_ParentId(parentId).stream().map(l -> profile(l.getId().getStudentId())).toList();
+        var children = links.findAllById_ParentId(parentId).stream().map(ParentStudent::getStudent).toList();
+        var ids = children.stream().map(AppUser::getId).toList();
+        var userRoles = roles.rolesByUser(ids);
+        var grades = students.gradesByStudent(ids);
+        return children.stream().map(child -> profile(child,
+                userRoles.getOrDefault(child.getId(), Set.of()), grades.get(child.getId()))).toList();
     }
 }

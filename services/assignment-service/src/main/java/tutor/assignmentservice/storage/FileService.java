@@ -1,5 +1,6 @@
 package tutor.assignmentservice.storage;
 
+import lombok.RequiredArgsConstructor;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.time.Instant;
@@ -11,17 +12,13 @@ import tutor.assignmentservice.common.error.ApiException;
 import tutor.assignmentservice.security.CurrentUser;
 
 @Service
+@RequiredArgsConstructor
 public class FileService {
     public record Uploaded(UUID id, String fileName, String mimeType, long sizeBytes, String state,
                            String markdownReference, Instant expiresAt) {}
 
     private final StoredFiles files;
     private final ObjectStorage storage;
-
-    public FileService(StoredFiles files, ObjectStorage storage) {
-        this.files = files;
-        this.storage = storage;
-    }
 
     public Uploaded upload(MultipartFile part, CurrentUser actor) {
         return upload(ImageUpload.prepare(part), actor, "TASK_IMAGE");

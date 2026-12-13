@@ -44,8 +44,8 @@ function Topics({ subject, admin, openTopic }: { subject?: Subject; admin: boole
     </form>
     <CursorList<Topic> key={`${path}:${revision}`} path={path} empty="Темы не найдены.">{items => items.map(item => <div key={item.id} className="edu-row">
       <div className="edu-grow"><strong>{item.name}</strong>{!item.isActive && <small>Неактивна</small>}</div>
-      <button className="edu-button" onClick={() => openTopic(item)}>Задачи темы</button>
-      {admin && item.isActive && <button className="edu-button" onClick={() => setFill(item)}>Добавить задачи</button>}
+      <button className="edu-button" onClick={() => openTopic(item)}>Задания темы</button>
+      {admin && item.isActive && <button className="edu-button" onClick={() => setFill(item)}>Добавить задания</button>}
       {admin && <button className="edu-button" onClick={() => setEdit(item)}>Редактировать</button>}
     </div>)}</CursorList>
     {edit && subject && <TopicForm topic={edit === 'create' ? undefined : edit} subjectId={subject.id} close={() => setEdit(undefined)} saved={() => {
@@ -74,9 +74,9 @@ function TopicTasks({ topic, close }: { topic: Topic; close: () => void }) {
     setLinked(ids => [...ids, id]);
   }
   return <Modal title={`Добавить в тему «${topic.name}»`} close={close} wide>
-    <Field label="Поиск по импортированным задачам"><input value={search} onChange={event => setSearch(event.target.value)} maxLength={1000} /></Field>
+    <Field label="Поиск по импортированным заданиям"><input value={search} onChange={event => setSearch(event.target.value)} maxLength={1000} /></Field>
     <Feedback message={save.error} />
-    <CursorList<Task> key={path} path={path} empty="Задачи не найдены.">{items => items.map(task => {
+    <CursorList<Task> key={path} path={path} empty="Задания не найдены.">{items => items.map(task => {
       const added = task.topics.some(current => current.id === topic.id) || linked.includes(task.id);
       return <div key={task.id} className="edu-row">
         <div className="edu-task-preview edu-grow"><TaskText text={task.statement} taskVersion={task} /></div>

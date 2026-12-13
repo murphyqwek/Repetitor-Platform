@@ -1,5 +1,6 @@
 package tutor.educationservice.material;
 
+import lombok.RequiredArgsConstructor;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -13,6 +14,7 @@ import tutor.educationservice.integration.storage.PendingUploads;
 import tutor.educationservice.security.*;
 
 @Service
+@RequiredArgsConstructor
 class MaterialService {
     record Contents(UUID parentId, List<MaterialFolder> folders, List<MaterialFile> files) {}
 
@@ -20,13 +22,6 @@ class MaterialService {
     private final PendingUploads uploads;
     private final IdentityClient identity;
     private final PermissionService permissions;
-
-    MaterialService(MaterialRepository materials, PendingUploads uploads, IdentityClient identity, PermissionService permissions) {
-        this.materials = materials;
-        this.uploads = uploads;
-        this.identity = identity;
-        this.permissions = permissions;
-    }
 
     @Transactional(readOnly = true)
     public Contents list(UUID parent, UUID teacherId) {

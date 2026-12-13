@@ -1,5 +1,6 @@
 package tutor.assignmentservice.exam;
 
+import lombok.RequiredArgsConstructor;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Clock;
@@ -8,6 +9,7 @@ import java.util.function.Function;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.core.DataClassRowMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tutor.assignmentservice.bank.TaskBank;
@@ -18,30 +20,24 @@ import static tutor.assignmentservice.exam.CatalogDtos.*;
 
 @Service
 @Transactional(readOnly = true)
+@RequiredArgsConstructor
 public class ExamCatalog {
+    private static final RowMapper<Topic> TOPIC = new DataClassRowMapper<>(Topic.class);
+    private static final RowMapper<ExamSummary> EXAM = new DataClassRowMapper<>(ExamSummary.class);
+    private static final RowMapper<ScaleSummary> SCALE = new DataClassRowMapper<>(ScaleSummary.class);
     private final JdbcTemplate jdbc;
     private final Clock clock;
+    private final ExamStructureRepository layouts;
     private final CursorCodec cursors;
     private final TaskBank tasks;
 
-    public ExamCatalog(JdbcTemplate jdbc, Clock clock, CursorCodec cursors, TaskBank tasks) {
-        this.jdbc = jdbc;
-        this.clock = clock;
-        this.cursors = cursors;
-        this.tasks = tasks;
-    }
-
     public List<Subject> subjects() {
-        return jdbc.query("select id,name from subject order by name,id", (r,i) -> new Subject(r.getInt(1),r.getString(2)));
+        return jdbc.query("select id,name from subject order by name,id", new DataClassRowMapper<>(Subject.class));
     }
 
     public List<ExamType> types(Integer subject) {
         return jdbc.query("select id,code,name,subject_id from exam_type where (?::integer is null or subject_id=?) order by name,id",
-                (r,i) -> new ExamType(r.getInt(1),r.getString(2),r.getString(3),r.getInt(4)),subject,subject);
-    }
-
-    private static Topic topic(ResultSet r, int i) throws SQLException {
-        return new Topic(r.getInt("id"),r.getInt("subject_id"),r.getString("name"),r.getBoolean("is_active"));
+                new DataClassRowMapper<>(ExamType.class),subject,subject);
     }
 
     public Map<String, Integer> activeTopicIds(int subject) {
@@ -68,28 +64,26 @@ public class ExamCatalog {
         var args = new ArrayList<Object>(Arrays.asList(subject,subject,text,active,active));
         String query = "select * from topic where (?::integer is null or subject_id=?) and position(lower(?) in lower(name))>0 "
                 + "and (?::boolean is null or is_active=?)";
-        return page(query,args,"name",false,"topics",filter,limit,cursor,ExamCatalog::topic,
+        return page(query,args,"name",false,"topics",filter,limit,cursor,TOPIC,
                 t -> new CursorCodec.CatalogPosition(t.name(),Integer.toString(t.id())),false);
     }
 
     @Transactional
     public Topic createTopic(TopicCreate input) {
         requireSubject(input.subjectId());
-        int id = jdbc.queryForObject("insert into topic(subject_id,name) values (?,?) returning id",Integer.class,input.subjectId(),name(input.name()));
-        return topic(id);
+        return jdbc.queryForObject("insert into topic(subject_id,name) values (?,?) returning *",
+                TOPIC, input.subjectId(), name(input.name()));
     }
 
     @Transactional
     public Topic patchTopic(int id, TopicPatch input) {
-        topic(id);
         if (input.name() == null && input.isActive() == null) throw invalid("Empty topic patch");
-        jdbc.update("update topic set name=coalesce(?,name),is_active=coalesce(?,is_active) where id=?",
-                input.name()==null ? null : name(input.name()),input.isActive(),id);
-        return topic(id);
+        return one(jdbc.query("update topic set name=coalesce(?,name),is_active=coalesce(?,is_active) where id=? returning *",
+                TOPIC, input.name() == null ? null : name(input.name()), input.isActive(), id));
     }
 
     public Topic topic(int id) {
-        return one(jdbc.query("select * from topic where id=?",ExamCatalog::topic,id));
+        return one(jdbc.query("select * from topic where id=?",TOPIC,id));
     }
 
     private void requireSubject(int id) {
@@ -97,18 +91,14 @@ public class ExamCatalog {
             throw invalid("Unknown subject");
     }
 
-    private static ExamSummary exam(ResultSet r,int i) throws SQLException {
-        return new ExamSummary(r.getObject("id",UUID.class),r.getInt("exam_type_id"),r.getInt("year"),r.getObject("current_structure_version_id",UUID.class));
-    }
-
     public Page<ExamSummary> exams(Integer type,Integer year,Integer limit,String cursor) {
         return page("select * from exam_definition where (?::integer is null or exam_type_id=?) and (?::integer is null or year=?)",
-                new ArrayList<>(Arrays.asList(type,type,year,year)),"year",true,"exams",type+"/"+year,limit,cursor,ExamCatalog::exam,
+                new ArrayList<>(Arrays.asList(type,type,year,year)),"year",true,"exams",type+"/"+year,limit,cursor,EXAM,
                 e -> new CursorCodec.CatalogPosition(Integer.toString(e.year()),e.id().toString()),true);
     }
 
     public ExamDetail exam(UUID id) {
-        var e=one(jdbc.query("select * from exam_definition where id=?",ExamCatalog::exam,id));
+        var e=one(jdbc.query("select * from exam_definition where id=?",EXAM,id));
         return new ExamDetail(e.id(),e.examTypeId(),e.year(),e.currentStructureVersionId(),structure(id,e.currentStructureVersionId()));
     }
 
@@ -135,27 +125,17 @@ public class ExamCatalog {
     }
 
     private UUID writeStructure(UUID exam,int version,StructureInput input) {
-        var positions=input.positions();
-        var numbers=new HashSet<Integer>();
-        int subject=jdbc.queryForObject("select t.subject_id from exam_definition e join exam_type t on t.id=e.exam_type_id where e.id=?",Integer.class,exam);
-        for(var p:positions) {
-            if(!numbers.add(p.position()) || p.position()>positions.size()) throw invalid("Positions must be consecutive from 1");
-            for(int topic:p.topicIds()) {
-                var value=topic(topic);
-                if(value.subjectId()!=subject || !value.isActive()) throw invalid("Select active topics in the exam subject");
+        var positions = input.positions();
+        var numbers = new HashSet<Integer>();
+        var topicIds = new HashSet<Integer>();
+        for (var position : positions) {
+            if (!numbers.add(position.position()) || position.position() > positions.size()) {
+                throw invalid("Positions must be consecutive from 1");
             }
+            topicIds.addAll(position.topicIds());
         }
-        var id=UUID.randomUUID();
-        jdbc.update("insert into exam_structure_version(id,exam_definition_id,version,duration_minutes,created_at) values(?,?,?,?,?)",
-                id,exam,version,input.durationMinutes(),java.sql.Timestamp.from(clock.instant()));
-        for(var p:positions) {
-            var position=UUID.randomUUID();
-            jdbc.update("insert into exam_position(id,structure_version_id,position,max_score,check_mode) values(?,?,?,?,?)",
-                    position,id,p.position(),p.maxScore(),p.checkMode().name());
-            for(int topic:p.topicIds()) jdbc.update("insert into exam_position_topic values(?,?)",position,topic);
-        }
-        jdbc.update("update exam_definition set current_structure_version_id=? where id=?",id,exam);
-        return id;
+        layouts.validateTopics(exam, topicIds);
+        return layouts.insert(exam, version, input, clock.instant());
     }
 
     public Structure structure(UUID exam,UUID version) {
@@ -165,10 +145,7 @@ public class ExamCatalog {
 
     private Structure structure(ResultSet r) throws SQLException {
         UUID id=r.getObject("id",UUID.class);
-        var positions=jdbc.query("select * from exam_position where structure_version_id=? order by position",
-                (p,i)->new Position(p.getObject("id",UUID.class),p.getInt("position"),p.getInt("max_score"),CheckMode.valueOf(p.getString("check_mode")),
-                        jdbc.query("select t.id,t.name from topic t join exam_position_topic pt on t.id=pt.topic_id where pt.exam_position_id=? order by t.name,t.id",
-                                (t,j)->new TopicLabel(t.getInt(1),t.getString(2)),p.getObject("id",UUID.class))),id);
+        var positions = layouts.positions(id);
         return new Structure(id,r.getObject("exam_definition_id",UUID.class),r.getInt("version"),r.getInt("duration_minutes"),
                 positions.stream().mapToInt(Position::maxScore).sum(),positions,r.getTimestamp("created_at").toInstant());
     }
@@ -180,25 +157,20 @@ public class ExamCatalog {
                 v->new CursorCodec.CatalogPosition(Integer.toString(v.version()),v.id().toString()),true);
     }
 
-    private static ScaleSummary scale(ResultSet r,int i) throws SQLException {
-        return new ScaleSummary(r.getObject("id",UUID.class),r.getObject("exam_definition_id",UUID.class),
-                r.getString("name"),r.getObject("current_version_id",UUID.class));
-    }
-
     public List<ScaleSummary> scales(UUID exam) {
         exam(exam);
-        return jdbc.query("select * from grading_scale where exam_definition_id=? order by name,id",ExamCatalog::scale,exam);
+        return jdbc.query("select * from grading_scale where exam_definition_id=? order by name,id",SCALE,exam);
     }
 
     public List<StructureScale> structureScales(UUID exam, UUID structure) {
         return jdbc.query("""
                 select v.id,s.name,v.version from grading_scale_version v join grading_scale s on s.id=v.scale_id
                 where s.exam_definition_id=? and v.structure_version_id=? order by s.name,s.id,v.version desc
-                """, (r, n) -> new StructureScale(r.getObject(1, UUID.class), r.getString(2), r.getInt(3)), exam, structure);
+                """, new DataClassRowMapper<>(StructureScale.class), exam, structure);
     }
 
     public ScaleDetail scale(UUID id) {
-        var s=one(jdbc.query("select * from grading_scale where id=?",ExamCatalog::scale,id));
+        var s=one(jdbc.query("select * from grading_scale where id=?",SCALE,id));
         return new ScaleDetail(s.id(),s.examDefinitionId(),s.name(),s.currentVersionId(),scaleVersion(id,s.currentVersionId()));
     }
 
@@ -213,7 +185,7 @@ public class ExamCatalog {
 
     @Transactional
     public ScaleVersion createScaleVersion(UUID scale,ScaleUpdate input) {
-        var summary=one(jdbc.query("select * from grading_scale where id=? for update",ExamCatalog::scale,scale));
+        var summary=one(jdbc.query("select * from grading_scale where id=? for update",SCALE,scale));
         if(!summary.currentVersionId().equals(input.expectedVersionId())) throw conflict("SCALE_VERSION_CONFLICT");
         int version=jdbc.queryForObject("select version+1 from grading_scale_version where id=?",Integer.class,summary.currentVersionId());
         var id=writeScale(scale,summary.examDefinitionId(),version,input.structureVersionId(),input.values());
@@ -236,7 +208,8 @@ public class ExamCatalog {
         var id=UUID.randomUUID();
         jdbc.update("insert into grading_scale_version(id,scale_id,structure_version_id,version,created_at) values(?,?,?,?,?)",
                 id,scale,structure,version,java.sql.Timestamp.from(clock.instant()));
-        for(var v:sorted) jdbc.update("insert into scale_value values(?,?,?,?)",id,v.primaryScore(),v.testScore(),v.schoolMark());
+        jdbc.batchUpdate("insert into scale_value(scale_version_id,primary_score,test_score,school_mark) values(?,?,?,?)",
+                sorted.stream().map(v -> new Object[]{id, v.primaryScore(), v.testScore(), v.schoolMark()}).toList());
         jdbc.update("update grading_scale set current_version_id=? where id=?",id,scale);
         return id;
     }
@@ -248,7 +221,7 @@ public class ExamCatalog {
     private ScaleVersion scaleVersion(ResultSet r) throws SQLException {
         UUID id=r.getObject("id",UUID.class);
         var values=jdbc.query("select primary_score,test_score,school_mark::integer from scale_value where scale_version_id=? order by primary_score",
-                (v,i)->new Value(v.getInt(1),v.getObject(2,Integer.class),v.getObject(3,Integer.class)),id);
+                new DataClassRowMapper<>(Value.class),id);
         return new ScaleVersion(id,r.getObject("scale_id",UUID.class),r.getObject("structure_version_id",UUID.class),
                 r.getInt("version"),values,r.getTimestamp("created_at").toInstant());
     }

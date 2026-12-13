@@ -1,5 +1,6 @@
 package tutor.educationservice.security;
 
+import lombok.RequiredArgsConstructor;
 import java.util.HashSet;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -11,10 +12,9 @@ import tutor.educationservice.common.error.ApiException;
 import tutor.educationservice.integration.identity.IdentityClient;
 
 @Component
+@RequiredArgsConstructor
 public class IdentityAuthentication {
     private final IdentityClient identity;
-
-    public IdentityAuthentication(IdentityClient identity) { this.identity = identity; }
 
     public JwtAuthenticationToken current(Jwt jwt) {
         UUID userId = UUID.fromString(jwt.getSubject());

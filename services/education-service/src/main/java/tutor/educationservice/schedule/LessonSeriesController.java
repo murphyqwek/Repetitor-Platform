@@ -1,5 +1,6 @@
 package tutor.educationservice.schedule;
 
+import lombok.RequiredArgsConstructor;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.net.URI;
@@ -11,10 +12,9 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/v1/courses/{courseId}/lesson-series")
+@RequiredArgsConstructor
 public class LessonSeriesController {
     private final LessonSeriesService series;
-
-    public LessonSeriesController(LessonSeriesService series) { this.series = series; }
 
     public record CreateRequest(@NotNull LocalDate startDate, @NotNull @Size(min = 1, max = 7) List<@NotNull @Min(1) @Max(7) Integer> weekdays,
                                 @NotNull LocalTime startTime, @NotNull @Min(5) @Max(300) Integer durationMinutes, Boolean confirmConflicts) {}

@@ -1,5 +1,6 @@
 package tutor.assignmentservice.imports;
 
+import lombok.RequiredArgsConstructor;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
@@ -27,6 +28,7 @@ import tutor.assignmentservice.common.error.ApiException;
 import tutor.assignmentservice.exam.ExamCatalog;
 
 @Service
+@RequiredArgsConstructor
 class Math100Imports {
     static final String CODE = "MATH100";
     static final int SUBJECT = 1;
@@ -53,11 +55,6 @@ class Math100Imports {
 
     private final ExamCatalog catalog;
     private final ObjectMapper json;
-
-    Math100Imports(ExamCatalog catalog, ObjectMapper json) {
-        this.catalog = catalog;
-        this.json = json;
-    }
 
     List<ImportCandidate.Task> fetch(String topic, Runnable beforeRequest) {
         var problems = parse(topic, url -> {

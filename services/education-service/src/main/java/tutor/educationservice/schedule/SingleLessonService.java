@@ -1,5 +1,6 @@
 package tutor.educationservice.schedule;
 
+import lombok.RequiredArgsConstructor;
 import java.time.*;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
@@ -11,6 +12,7 @@ import tutor.educationservice.course.CourseService;
 import tutor.educationservice.outbox.OutboxWriter;
 
 @Service
+@RequiredArgsConstructor
 public class SingleLessonService {
     private final SingleLessonRepository lessons;
     private final CourseService courses;
@@ -18,16 +20,6 @@ public class SingleLessonService {
     private final ScheduleConflictService conflicts;
     private final OutboxWriter outbox;
     private final LessonExecutionGuards guards;
-
-    public SingleLessonService(SingleLessonRepository lessons, CourseService courses, Clock clock, ScheduleConflictService conflicts,
-            OutboxWriter outbox, LessonExecutionGuards guards) {
-        this.lessons = lessons;
-        this.courses = courses;
-        this.clock = clock;
-        this.conflicts = conflicts;
-        this.outbox = outbox;
-        this.guards = guards;
-    }
 
     @Transactional
     public LessonDto create(UUID courseId, OffsetDateTime startsAt, OffsetDateTime endsAt, boolean confirmed) {

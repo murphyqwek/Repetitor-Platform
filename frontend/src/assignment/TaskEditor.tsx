@@ -49,7 +49,7 @@ export function TaskText({ text, images = [], taskVersion }: {
       return undefined;
     }}
     components={{ img: ({ src, alt }) => {
-      const description = larin ? 'Условие задания Ларина' : alt || 'Вложение к задаче';
+      const description = larin ? 'Условие задания Ларина' : alt || 'Вложение к заданию';
       return src ? <img src={src} alt={description} loading="lazy" /> : <span>{description}</span>;
     } }}>
     {text}</Markdown></div>;
@@ -121,7 +121,7 @@ export function TaskEditor({ task, close, saved }: {
     });
   }
 
-  return <Modal title={task ? 'Редактировать задачу' : 'Новая задача'} close={close} wide><form className="edu-form-stack" onSubmit={submit}>
+  return <Modal title={task ? 'Редактировать задание' : 'Новое задание'} close={close} wide><form className="edu-form-stack" onSubmit={submit}>
     <Field label="Максимальный балл"><input type="number" name="maxScore" min={1} max={100} defaultValue={task?.maxScore ?? 1} required /></Field>
     <Field label="Условие"><textarea rows={5} value={statement} onChange={event => setStatement(event.target.value)} maxLength={20000} required /></Field>
     <Field label="Решение"><textarea rows={4} value={explanation} onChange={event => setExplanation(event.target.value)} maxLength={20000} /></Field>
@@ -176,6 +176,6 @@ export function TaskEditor({ task, close, saved }: {
     </fieldset>}
     <TopicPicker key={`topics-${subjectId}`} subjectId={subjectId} selected={topics} maximum={20} change={setTopics} />
     <Feedback message={action.error || media.error} />
-    <div><button className="edu-primary" disabled={action.busy || media.busy || !subjectId}>Сохранить задачу</button></div>
+    <div><button className="edu-primary" disabled={action.busy || media.busy || !subjectId}>Сохранить задание</button></div>
   </form></Modal>;
 }

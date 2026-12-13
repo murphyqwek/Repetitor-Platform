@@ -1,5 +1,6 @@
 package tutor.identityservice.service;
 
+import lombok.RequiredArgsConstructor;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
@@ -19,20 +20,13 @@ import tutor.identityservice.repository.UserRoleRepository;
 
 @Service
 @Validated
+@RequiredArgsConstructor
 public class CreateUserService {
     private final AppUserRepository appUserRepository;
     private final PasswordEncoder passwordEncoder;
     private final UserRoleRepository userRoleRepository;
     private final InvitationCodeService invitationCodeService;
     private final TeacherRegistrationCodeService teacherRegistrationCodeService;
-
-    public CreateUserService(AppUserRepository appUserRepository, PasswordEncoder passwordEncoder, UserRoleRepository userRoleRepository, InvitationCodeService invitationCodeService, TeacherRegistrationCodeService teacherRegistrationCodeService) {
-        this.appUserRepository = appUserRepository;
-        this.passwordEncoder = passwordEncoder;
-        this.userRoleRepository = userRoleRepository;
-        this.invitationCodeService = invitationCodeService;
-        this.teacherRegistrationCodeService = teacherRegistrationCodeService;
-    }
 
     @Transactional()
     public void registerParent(@NotNull @Valid RegistrateDTO registrateDTO) {
@@ -51,7 +45,6 @@ public class CreateUserService {
         if(!this.teacherRegistrationCodeService.consumeInvitationCode(registrateDTO.invitationCode())) {
             throw new InvitationCodeExcpetion();
         }
-
 
         saveUser(registrateDTO.login(),
                 registrateDTO.password(),

@@ -1,23 +1,17 @@
 package tutor.notificationservice;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 @Component
+@Slf4j
+@RequiredArgsConstructor
 class EmailConfirmationWorker {
-    private static final Logger LOG = LoggerFactory.getLogger(EmailConfirmationWorker.class);
     private final EmailConfirmationQueue queue;
     private final EmailDelivery delivery;
     private final BindingSecrets secrets;
     private final EmailSettings settings;
-
-    EmailConfirmationWorker(EmailConfirmationQueue queue, EmailDelivery delivery, BindingSecrets secrets, EmailSettings settings) {
-        this.queue = queue;
-        this.delivery = delivery;
-        this.secrets = secrets;
-        this.settings = settings;
-    }
 
     void poll() {
         if (!delivery.enabled()) {
@@ -33,7 +27,7 @@ class EmailConfirmationWorker {
             try {
                 queue.start(job).ifPresent(prepared -> send(job, prepared));
             } catch (RuntimeException ex) {
-                LOG.warn("Email confirmation worker interrupted deliveryId={} errorType={}", job.id(),
+                log.warn("Email confirmation worker interrupted deliveryId={} errorType={}", job.id(),
                         ex.getClass().getSimpleName());
             }
         }
@@ -46,12 +40,12 @@ class EmailConfirmationWorker {
         } catch (IllegalStateException ex) {
             var failed = new EmailDelivery.Result(EmailDelivery.Outcome.FAILED, null, "EMAIL_TOKEN_UNAVAILABLE", null);
             queue.finish(claim, prepared.attempt(), failed);
-            LOG.warn("Email confirmation deliveryId={} outcome={} reason={}", claim.id(), failed.outcome(), failed.errorCode());
+            log.warn("Email confirmation deliveryId={} outcome={} reason={}", claim.id(), failed.outcome(), failed.errorCode());
             return;
         }
         var message = EmailTemplates.confirmation(settings, prepared.recipient(), token);
         var result = delivery.send(claim.id(), message);
         queue.finish(claim, prepared.attempt(), result);
-        LOG.info("Email confirmation deliveryId={} outcome={} reason={}", claim.id(), result.outcome(), result.errorCode());
+        log.info("Email confirmation deliveryId={} outcome={} reason={}", claim.id(), result.outcome(), result.errorCode());
     }
 }

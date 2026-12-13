@@ -26,6 +26,10 @@ dependencies {
     implementation("org.apache.kafka:kafka-clients")
     runtimeOnly("org.postgresql:postgresql")
 
+    compileOnly("org.projectlombok:lombok")
+    annotationProcessor(platform("org.springframework.boot:spring-boot-dependencies:4.1.1"))
+    annotationProcessor("org.projectlombok:lombok")
+
     testImplementation(platform("org.springframework.boot:spring-boot-dependencies:4.1.1"))
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.testcontainers:testcontainers-junit-jupiter:2.0.5")

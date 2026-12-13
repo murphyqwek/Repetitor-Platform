@@ -1,5 +1,6 @@
 package tutor.identityservice.service;
 
+import lombok.RequiredArgsConstructor;
 import java.time.Duration;
 import java.time.Instant;
 import org.springframework.stereotype.Service;
@@ -8,24 +9,14 @@ import tutor.identityservice.entity.TeacherRegistrationCode;
 import tutor.identityservice.exception.InvitationCodeExcpetion;
 import tutor.identityservice.repository.TeacherRegistrationCodeRepository;
 
-
 @Service
+@RequiredArgsConstructor
 public class TeacherRegistrationCodeService {
     private static final int MAX_GENERATION_ATTEMPTS = 10;
     private static final Duration CODE_TTL = Duration.ofDays(1);
     private final TeacherRegistrationCodeRepository repository;
     private final CodeHasher codeHasher;
     private final RandomGenerationService randomGenerationService;
-
-    public TeacherRegistrationCodeService(
-            TeacherRegistrationCodeRepository repository,
-            CodeHasher codeHasher,
-            RandomGenerationService randomGenerationService
-    ) {
-        this.repository = repository;
-        this.codeHasher = codeHasher;
-        this.randomGenerationService = randomGenerationService;
-    }
 
     @Transactional
     public String createTeacherRegistrationCode() {

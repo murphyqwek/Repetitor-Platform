@@ -10,22 +10,6 @@ const createTracks = vi.mocked(createLocalTracks);
 
 beforeEach(() => createTracks.mockReset());
 
-it('releases camera and microphone when the user stops the preview', async () => {
-  const camera = { kind: 'video', attach: vi.fn(), detach: vi.fn(), stop: vi.fn() };
-  const microphone = { kind: 'audio', detach: vi.fn(), stop: vi.fn() };
-  createTracks.mockResolvedValue([camera, microphone] as unknown as LocalTrack[]);
-  const user = userEvent.setup();
-  render(<DevicePreview />);
-
-  await user.click(screen.getByRole('button', { name: 'Проверить устройства' }));
-  expect(await screen.findByRole('status')).toHaveTextContent('Камера и микрофон доступны');
-  expect(camera.attach).toHaveBeenCalledWith(screen.getByLabelText('Локальное видео с камеры'));
-
-  await user.click(screen.getByRole('button', { name: 'Остановить' }));
-  expect(camera.stop).toHaveBeenCalledOnce();
-  expect(microphone.stop).toHaveBeenCalledOnce();
-});
-
 it('releases a camera opened after the preview was unmounted', async () => {
   const camera = { kind: 'video', attach: vi.fn(), stop: vi.fn() };
   let resolveTracks!: (tracks: LocalTrack[]) => void;

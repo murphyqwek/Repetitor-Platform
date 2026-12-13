@@ -1,5 +1,6 @@
 package tutor.educationservice.schedule;
 
+import lombok.RequiredArgsConstructor;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.time.Clock;
@@ -17,6 +18,7 @@ import tutor.educationservice.course.Course;
 import tutor.educationservice.course.CourseRepository;
 
 @Service
+@RequiredArgsConstructor
 class LessonExecutionGuards {
     record Ref(@NotNull UUID courseId, @NotNull String lessonType, UUID singleLessonId, UUID seriesId, LocalDate originalDate) {
         UUID occurrenceId() {
@@ -38,13 +40,6 @@ class LessonExecutionGuards {
     private final CourseRepository courses;
     private final CalendarService calendar;
     private final Clock clock;
-
-    LessonExecutionGuards(JdbcTemplate jdbc, CourseRepository courses, CalendarService calendar, Clock clock) {
-        this.jdbc = jdbc;
-        this.courses = courses;
-        this.calendar = calendar;
-        this.clock = clock;
-    }
 
     @Transactional
     public Reservation reserve(Request request) {

@@ -1,21 +1,17 @@
 package tutor.notificationservice;
 
+import lombok.RequiredArgsConstructor;
 import java.time.Duration;
 import org.springframework.stereotype.Component;
 
 import static tutor.notificationservice.EventNotificationStore.Outcome;
 
 @Component
+@RequiredArgsConstructor
 class EventDelivery {
     private final EventNotificationStore store;
     private final EmailDelivery email;
     private final TelegramDelivery telegram;
-
-    EventDelivery(EventNotificationStore store, EmailDelivery email, TelegramDelivery telegram) {
-        this.store = store;
-        this.email = email;
-        this.telegram = telegram;
-    }
 
     boolean providerEnabled(EventNotificationStore.DeliveryClaim claim) {
         boolean enabled = claim.channel() == Channel.EMAIL ? email.enabled() : telegram.enabled();

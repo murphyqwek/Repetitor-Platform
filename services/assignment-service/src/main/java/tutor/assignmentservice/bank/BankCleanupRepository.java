@@ -1,5 +1,6 @@
 package tutor.assignmentservice.bank;
 
+import lombok.RequiredArgsConstructor;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.util.Optional;
@@ -8,14 +9,11 @@ import org.hibernate.Session;
 import org.springframework.stereotype.Repository;
 
 @Repository
+@RequiredArgsConstructor
 class BankCleanupRepository {
     record Job(UUID id, UUID task) {}
 
     private final EntityManager entities;
-
-    BankCleanupRepository(EntityManager entities) {
-        this.entities = entities;
-    }
 
     Optional<UUID> find(UUID task) {
         return entities.unwrap(Session.class).createNativeQuery(

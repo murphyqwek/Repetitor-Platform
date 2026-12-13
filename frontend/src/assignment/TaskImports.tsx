@@ -99,7 +99,7 @@ export function TaskImports() {
       <div className="edu-section-bar"><h2>Импорт заданий</h2></div>
       <div className="edu-inline">
         <button className="edu-primary" disabled={!fileSource}
-          onClick={() => fileSource && setEditing({ sourceId: fileSource.id })}>Загрузить задачи из JSON</button>
+          onClick={() => fileSource && setEditing({ sourceId: fileSource.id })}>Загрузить задания из JSON</button>
         <button className="edu-button" disabled={!math100Source}
           onClick={() => math100Source && setEditing({ sourceId: math100Source.id })}>Настроить импорт Math100</button>
         <button className="edu-primary" disabled={!math100Source || action.busy} title="Импортировать все темы Math100"
@@ -107,7 +107,7 @@ export function TaskImports() {
       </div>
     </section>
     <section className="edu-panel">
-      <div className="edu-section-bar"><h2>Наборы задач</h2></div>
+      <div className="edu-section-bar"><h2>Наборы заданий</h2></div>
       {sources.data && configItems?.length === 0 && <p className="edu-muted">Наборов пока нет</p>}
       {configItems?.map(config => <div className="edu-row" key={config.id}>
         <div className="edu-grow"><strong>{config.name}</strong><small>
@@ -177,7 +177,7 @@ function ConfigEditor({ config, source, close, saved }: {
         try { tasks = JSON.parse(content); }
         catch { throw new Error('Проверьте синтаксис JSON.'); }
         if (!Array.isArray(tasks) || !tasks.length || tasks.length > 100)
-          throw new Error('Нужен JSON-массив от 1 до 100 задач.');
+          throw new Error('Нужен JSON-массив от 1 до 100 заданий.');
         payload = { tasks };
       }
       await assignment(config ? `/import-configs/${config.id}` : '/import-configs', config ? 'PUT' : 'POST',
@@ -187,7 +187,7 @@ function ConfigEditor({ config, source, close, saved }: {
     });
   }
 
-  return <Modal title={config ? 'Изменить набор' : 'Новый набор задач'} close={close}>
+  return <Modal title={config ? 'Изменить набор' : 'Новый набор заданий'} close={close}>
     <form className="edu-form-stack" onSubmit={submit}>
       <Field label="Название"><input value={name} onChange={event => setName(event.target.value)} required maxLength={120} /></Field>
       {math100 ? <Field label="Код темы (пусто — все темы)">
@@ -202,7 +202,7 @@ function ConfigEditor({ config, source, close, saved }: {
             setContent(await file.text());
           });
         }} /></Field>
-        <Field label="Задачи в JSON"><textarea value={content} onChange={event => setContent(event.target.value)}
+        <Field label="Задания в JSON"><textarea value={content} onChange={event => setContent(event.target.value)}
           rows={8} required maxLength={2_000_000} /></Field>
       </>}
       <Field label="Расписание cron в UTC"><input name="cron" placeholder="0 0 3 * * MON" maxLength={120}

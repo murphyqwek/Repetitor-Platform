@@ -1,5 +1,6 @@
 package tutor.assignmentservice.imports;
 
+import lombok.RequiredArgsConstructor;
 import jakarta.validation.Valid;
 import jakarta.validation.Validator;
 import jakarta.validation.constraints.NotBlank;
@@ -13,16 +14,12 @@ import tutor.assignmentservice.bank.BankDtos;
 import tutor.assignmentservice.common.error.ApiException;
 
 @Component
+@RequiredArgsConstructor
 class ImportCandidate {
     record Task(@NotBlank @Size(max = 1000) String externalKey, @NotNull @Valid BankDtos.Write task) {}
 
     private final ObjectMapper json;
     private final Validator validator;
-
-    ImportCandidate(ObjectMapper json, Validator validator) {
-        this.json = json;
-        this.validator = validator;
-    }
 
     Task read(JsonNode item) {
         Task candidate;

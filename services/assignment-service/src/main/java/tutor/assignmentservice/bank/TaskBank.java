@@ -1,5 +1,6 @@
 package tutor.assignmentservice.bank;
 
+import lombok.RequiredArgsConstructor;
 import java.time.Clock;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -21,6 +22,7 @@ import static tutor.assignmentservice.bank.BankDtos.*;
 @Service
 @Transactional
 @Slf4j
+@RequiredArgsConstructor
 public class TaskBank {
     public enum ImportOutcome { CREATED, UPDATED, SKIPPED }
 
@@ -31,17 +33,6 @@ public class TaskBank {
     private final TaskVersions versions;
     private final StoredFiles files;
     private final Clock clock;
-
-    TaskBank(BankTaskRepository tasks, BankTaskVersionRepository versionRows, BankRelationsRepository relations,
-             BankCleanupRepository cleanup, TaskVersions versions, StoredFiles files, Clock clock) {
-        this.tasks = tasks;
-        this.versionRows = versionRows;
-        this.relations = relations;
-        this.cleanup = cleanup;
-        this.versions = versions;
-        this.files = files;
-        this.clock = clock;
-    }
 
     public Receipt create(Write input, CurrentUser actor) {
         requireTeachingRole(actor);

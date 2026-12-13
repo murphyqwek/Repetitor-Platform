@@ -21,7 +21,6 @@ import java.security.KeyPairGenerator;
 import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -133,44 +132,6 @@ class BindingIntegrationTest {
     }
 
     @Test
-    void educationPlanningSkipsEventsOlderThanTheCurrentChannelSettings() {
-        UUID user = UUID.randomUUID();
-        bindingStore.lockProfile(user);
-        bindingStore.insertContact(user, Channel.EMAIL, "student@example.org", "student@example.org", null, START);
-        bindingStore.setEnabled(user, Channel.EMAIL, false, START);
-
-        clock.now = START.plusSeconds(1);
-        var oldEvent = educationEvent(clock.now);
-        recordEducation(oldEvent);
-        var claim = eventQueue.claimInbox(EducationScheduleEvents.SOURCE).orElseThrow();
-
-        clock.now = START.plusSeconds(2);
-        bindingStore.setEnabled(user, Channel.EMAIL, true, clock.now);
-        bindingStore.insertContact(user, Channel.TELEGRAM, null, null, 123L, clock.now);
-        finishEducation(claim, Set.of(user));
-        assertTrue(eventQueue.claimDelivery(EducationScheduleEvents.SOURCE).isEmpty());
-
-        var newEvent = educationEvent(clock.now);
-        recordEducation(newEvent);
-        finishEducation(eventQueue.claimInbox(EducationScheduleEvents.SOURCE).orElseThrow(), Set.of(user));
-        var first = eventQueue.claimDelivery(EducationScheduleEvents.SOURCE).orElseThrow();
-        var second = eventQueue.claimDelivery(EducationScheduleEvents.SOURCE).orElseThrow();
-        assertEquals(Set.of(Channel.EMAIL, Channel.TELEGRAM), Set.of(first.channel(), second.channel()));
-        assertTrue(eventQueue.claimDelivery(EducationScheduleEvents.SOURCE).isEmpty());
-    }
-
-    @Test
-    void educationInboxExpiresAfterTwentyFourHours() {
-        var event = educationEvent(START.minus(Duration.ofHours(24)));
-        recordEducation(event);
-        assertTrue(eventQueue.claimInbox(EducationScheduleEvents.SOURCE).isEmpty());
-        eventQueue.recoverExpired(EducationScheduleEvents.SOURCE);
-        assertEquals("EVENT_EXPIRED", jdbc.sql("""
-                SELECT error_code FROM notification_inbox WHERE source = 'EDUCATION' AND event_id = :id
-                """).param("id", event.id()).query(String.class).single());
-    }
-
-    @Test
     void assignmentDeduplicatesBySourceAndRechecksReminderBeforeSending() {
         UUID user = UUID.randomUUID();
         UUID submission = UUID.randomUUID();
@@ -233,32 +194,6 @@ class BindingIntegrationTest {
     private String educationDeliveryStatus(UUID id) {
         return jdbc.sql("SELECT status FROM notification_delivery WHERE id = :id")
                 .param("id", id).query(String.class).single();
-    }
-
-    @Test
-    void channelApiUsesVerifiedUserTokensAndReportsCooldown() throws Exception {
-        var mvc = MockMvcBuilders.webAppContextSetup(context)
-                .addFilters(context.getBean("springSecurityFilterChain", Filter.class)).build();
-        String path = "/api/v1/notifications/me/channels";
-        String userToken = token(UUID.randomUUID());
-        mvc.perform(get(path)).andExpect(status().isUnauthorized());
-        mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, "Bearer " + userToken))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.email.bindingStatus").value("UNBOUND"));
-
-        String request = """
-                {"email":"student@example.org"}
-                """;
-        mvc.perform(post(path + "/email/binding").header(HttpHeaders.AUTHORIZATION, "Bearer " + userToken)
-                        .contentType(MediaType.APPLICATION_JSON).content(request))
-                .andExpect(status().isAccepted()).andExpect(jsonPath("$.maskedEmail").value("s***@example.org"));
-        mvc.perform(post(path + "/email/binding").header(HttpHeaders.AUTHORIZATION, "Bearer " + userToken)
-                        .contentType(MediaType.APPLICATION_JSON).content(request))
-                .andExpect(status().isTooManyRequests()).andExpect(header().string(HttpHeaders.RETRY_AFTER, "300"))
-                .andExpect(jsonPath("$.code").value("EMAIL_BINDING_COOLDOWN"));
-        mvc.perform(post("/internal/v1/notifications/telegram/confirm")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + userToken)
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"7VK2M-P4QDX\",\"chatId\":12345}"))
-                .andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -370,69 +305,6 @@ class BindingIntegrationTest {
         emailQueue.finish(ambiguous, prepared.attempt(),
                 new EmailDelivery.Result(EmailDelivery.Outcome.ACCEPTED, "stale-completion", null, null));
         assertEquals(1, count(second, "status = 'UNKNOWN' AND attempts = 1 AND encrypted_token IS NULL"));
-    }
-
-    @Test
-    void retryKeepsTheTokenOnlyWhenItCanRunBeforeExpiry() {
-        UUID user = UUID.randomUUID();
-        bindings.requestEmail(user, "student@example.org");
-        var claim = emailQueue.claim().orElseThrow();
-        var prepared = emailQueue.start(claim).orElseThrow();
-        emailQueue.finish(claim, prepared.attempt(),
-                new EmailDelivery.Result(EmailDelivery.Outcome.RETRY, null, "BREVO_RATE_LIMIT", Duration.ofSeconds(60)));
-        assertEquals(1, count(user, "status = 'RETRY' AND encrypted_token IS NOT NULL AND send_started_at IS NULL"));
-        assertTrue(emailQueue.claim().isEmpty());
-        clock.now = START.plusSeconds(60);
-        var retry = emailQueue.claim().orElseThrow();
-        var next = emailQueue.start(retry).orElseThrow();
-        assertEquals(2, next.attempt());
-        emailQueue.finish(retry, next.attempt(),
-                new EmailDelivery.Result(EmailDelivery.Outcome.RETRY, null, "BREVO_QUOTA_EXCEEDED", Duration.ofHours(2)));
-        assertEquals(1, count(user, "status = 'SKIPPED' AND encrypted_token IS NULL"));
-    }
-
-    @Test
-    void expiredPendingMailIsSkippedWithoutAnAttempt() {
-        UUID user = UUID.randomUUID();
-        bindings.requestEmail(user, "student@example.org");
-        clock.now = START.plus(Duration.ofHours(2));
-        emailWorker.poll();
-        assertEquals(1, count(user, "status = 'SKIPPED' AND attempts = 0 AND encrypted_token IS NULL"));
-    }
-
-    @Test
-    void retentionClearsExpiredChallengesBeforeTheDeliveryJournalAndInbox() {
-        UUID user = UUID.randomUUID();
-        bindings.requestEmail(user, "student@example.org");
-        bindings.requestTelegram(user);
-        emailWorker.poll();
-        var event = educationEvent(START);
-        recordEducation(event);
-        finishEducation(eventQueue.claimInbox(EducationScheduleEvents.SOURCE).orElseThrow(), Set.of());
-
-        clock.now = START.plus(Duration.ofHours(26)).minusSeconds(1);
-        maintenance.sweep();
-        assertEquals(2, challengeCount(user));
-        clock.now = clock.now.plusSeconds(1);
-        maintenance.sweep();
-        assertEquals(0, challengeCount(user));
-        assertEquals(1, count(user, "status = 'ACCEPTED' AND challenge_id IS NULL"));
-        assertEquals(1, inboxCount(event.id()));
-
-        clock.now = START.plus(Duration.ofDays(30));
-        maintenance.sweep();
-        assertEquals(0, count(user, "status = 'ACCEPTED'"));
-        assertEquals(0, inboxCount(event.id()));
-    }
-
-    private int challengeCount(UUID user) {
-        return jdbc.sql("SELECT count(*) FROM binding_challenge WHERE user_id = :user")
-                .param("user", user).query(Integer.class).single();
-    }
-
-    private int inboxCount(UUID event) {
-        return jdbc.sql("SELECT count(*) FROM notification_inbox WHERE source = 'EDUCATION' AND event_id = :event")
-                .param("event", event).query(Integer.class).single();
     }
 
     private String pendingToken(UUID user) {

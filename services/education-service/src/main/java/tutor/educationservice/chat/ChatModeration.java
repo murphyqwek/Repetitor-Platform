@@ -1,5 +1,6 @@
 package tutor.educationservice.chat;
 
+import lombok.RequiredArgsConstructor;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
@@ -14,6 +15,7 @@ import tutor.educationservice.course.CourseService;
 import tutor.educationservice.security.*;
 
 @Service
+@RequiredArgsConstructor
 class ChatModeration {
     record Deleted(String type, UUID courseId, UUID messageId) {}
     private record Message(UUID author, Role role, String state) {}
@@ -22,13 +24,6 @@ class ChatModeration {
     private final JdbcTemplate jdbc;
     private final CleanupJobs jobs;
     private final ApplicationEventPublisher events;
-
-    ChatModeration(CourseService courses, JdbcTemplate jdbc, CleanupJobs jobs, ApplicationEventPublisher events) {
-        this.courses = courses;
-        this.jdbc = jdbc;
-        this.jobs = jobs;
-        this.events = events;
-    }
 
     @Transactional
     public DeletionReceipt delete(UUID course, UUID message) {

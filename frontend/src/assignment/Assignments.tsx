@@ -1,5 +1,7 @@
 'use client';
 
+import { TeacherPicker } from '../education/TeacherPicker';
+
 import { useState, type FormEvent } from 'react';
 import { ArrowLeft, Plus } from 'lucide-react';
 import type { Profile } from '../api';
@@ -26,13 +28,13 @@ export function Assignments({ user }: { user: Profile }) {
   const [bankTopic, setBankTopic] = useState<Topic>();
   const subjects = useAssignment<Subject[]>(canCreate && (section === 'bank' || section === 'catalog') ? '/subjects' : null);
   if (!canCreate) return <>
-    <header className="edu-heading"><h1>Задачи</h1></header>
+    <header className="edu-heading"><h1>Задания</h1></header>
     <Homework user={user} />
   </>;
   return <>
-    <header className="edu-heading"><h1>Задачи</h1></header>
-    <nav className="edu-tabs" aria-label="Разделы задач">
-      <button aria-pressed={section === 'bank'} onClick={() => { setBankTopic(undefined); setSection('bank'); }}>Банк задач</button>
+    <header className="edu-heading"><h1>Задания</h1></header>
+    <nav className="edu-tabs" aria-label="Разделы заданий">
+      <button aria-pressed={section === 'bank'} onClick={() => { setBankTopic(undefined); setSection('bank'); }}>Банк заданий</button>
       <button aria-pressed={section === 'homework'} onClick={() => { setStartExam(false); setSection('homework'); }}>Домашние задания</button>
       <button aria-pressed={section === 'catalog'} onClick={() => setSection('catalog')}>Экзамены и темы</button>
       {admin && <button aria-pressed={section === 'imports'} onClick={() => setSection('imports')}>Импорт</button>}
@@ -67,10 +69,10 @@ function TaskBank({ user, subjects, topic }: { user: Profile; subjects: Subject[
       setSelected(undefined); setReceipt(undefined); setEditCopy(false); setRevision(value => value + 1);
     }} />}
     <section className="edu-panel" hidden={!!selected}>
-    <div className="edu-section-bar"><h2>Банк задач</h2>
-      {teacher && <button className="edu-primary" disabled={!subjects.length} onClick={() => setCreate(true)}><Plus />Новая задача</button>}</div>
+    <div className="edu-section-bar"><h2>Банк заданий</h2>
+      {teacher && <button className="edu-primary" disabled={!subjects.length} onClick={() => setCreate(true)}><Plus />Новое задание</button>}</div>
     <TaskFilters teacher={teacher} admin={admin} initialTopic={topic} applied={filters} apply={setFilters} />
-    <CursorList<Task> key={`${path}:${revision}`} path={path} empty="Задачи не найдены.">{items => {
+    <CursorList<Task> key={`${path}:${revision}`} path={path} empty="Задания не найдены.">{items => {
       const byNumber = (task: Task) => Number(task.source?.externalKey.split(':').at(-1) || 0);
       const ordered = filters.variant ? [...items].sort((a, b) => byNumber(a) - byNumber(b)) : items;
       return ordered.map(task => <div key={task.id} className="edu-row">
@@ -113,8 +115,8 @@ function TaskFilters({ teacher, admin, initialTopic, applied, apply }: {
         if (next === 'OWNED' && !teacher) setAdvanced(true);
       }}>
         <option value="AVAILABLE">Доступные</option><option value="IMPORTED">Импортированные</option>
-        {(teacher || admin) && <option value="OWNED">{teacher ? 'Свои задачи' : 'Задачи преподавателя'}</option>}
-        {admin && <option value="ALL">Все задачи</option>}
+        {(teacher || admin) && <option value="OWNED">{teacher ? 'Свои задания' : 'Задания преподавателя'}</option>}
+        {admin && <option value="ALL">Все задания</option>}
       </select></Field>
       {!!variants.data?.length && <Field label="Вариант"><select value={variant} onChange={event => setVariant(event.target.value)}>
         <option value="">Все варианты</option>
@@ -131,12 +133,11 @@ function TaskFilters({ teacher, admin, initialTopic, applied, apply }: {
       <div className="edu-fields-grid">
         <Field label="Проверка"><select name="checkMode" defaultValue={applied.checkMode || ''}>
           <option value="">Любая</option><option value="AUTOMATIC">Автоматическая</option><option value="MANUAL">Ручная</option></select></Field>
-        {admin && <Field label="ID преподавателя"><input name="teacherId" defaultValue={applied.teacherId}
-          required={scope === 'OWNED' && !teacher} pattern="[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}" /></Field>}
+        {admin && <TeacherPicker placeholder="Все преподаватели" required={scope === 'OWNED' && !teacher} />}
       </div>
       <TopicPicker key={subject} subjectId={subject} selected={topics} maximum={20} change={setTopics} />
     </details>
-    <div><button className="edu-button">Найти задачи</button></div>
+    <div><button className="edu-button">Найти задания</button></div>
   </form>;
 }
 
@@ -173,12 +174,12 @@ function TaskView({ id, user, subjects, receipt: initial, editCopy, copied, back
     });
   };
   return <>
-    <button className="edu-back" onClick={back}><ArrowLeft />Банк задач</button>
+    <button className="edu-back" onClick={back}><ArrowLeft />Банк заданий</button>
     <section className="edu-panel">
-      <div className="edu-section-bar"><h2>Задача{task && ` · версия ${task.version}`}</h2>
+      <div className="edu-section-bar"><h2>Задание{task && ` · версия ${task.version}`}</h2>
         {task && <div className="edu-inline">
           {teacher && task.origin === 'IMPORTED' && <button className="edu-button" disabled={action.busy} onClick={copy}>Скопировать к себе</button>}
-          {manage && !version && <><button className="edu-button" onClick={() => setEdit(true)}>Редактировать задачу и темы</button>
+          {manage && !version && <><button className="edu-button" onClick={() => setEdit(true)}>Редактировать задание и темы</button>
             <button className="edu-button" onClick={() => setRemove(true)}>Удалить</button></>}
         </div>}</div>
       <Feedback message={historical.error || (!receipt || !publication.data ? current.error : undefined) || action.error || publication.error} />
@@ -219,8 +220,8 @@ function TaskView({ id, user, subjects, receipt: initial, editCopy, copied, back
     {edit && task && <TaskEditor task={task} close={() => setEdit(false)} saved={result => {
       setReceipt(result); setEdit(false); current.reload(); publication.reload();
     }} />}
-    {remove && <Modal title="Удалить задачу?" close={() => setRemove(false)}>
-      <p>Задача исчезнет из банка вместе с доступом к её версиям.</p><Feedback message={action.error} />
+    {remove && <Modal title="Удалить задание?" close={() => setRemove(false)}>
+      <p>Задание исчезнет из банка вместе с доступом к его версиям.</p><Feedback message={action.error} />
       <Actions><button className="edu-destructive" disabled={action.busy} onClick={() => void action.run(async () => {
         await assignment(root, 'DELETE');
         back();

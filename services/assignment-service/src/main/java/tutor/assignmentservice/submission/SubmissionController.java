@@ -1,5 +1,6 @@
 package tutor.assignmentservice.submission;
 
+import lombok.RequiredArgsConstructor;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.UUID;
@@ -21,14 +22,10 @@ import static tutor.assignmentservice.submission.SubmissionRepository.itemPath;
 @RestController
 @RequestMapping("/api/v1")
 @PreAuthorize("hasRole('STUDENT')")
+@RequiredArgsConstructor
 public class SubmissionController {
     private final HomeworkSubmissions submissions;
     private final FileDownload files;
-
-    SubmissionController(HomeworkSubmissions submissions, FileDownload files) {
-        this.submissions = submissions;
-        this.files = files;
-    }
 
     @GetMapping("/submissions/{id}")
     public ResponseEntity<Work> detail(@PathVariable UUID id) {

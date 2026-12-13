@@ -1,5 +1,6 @@
 package tutor.assignmentservice.imports;
 
+import lombok.RequiredArgsConstructor;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -20,6 +21,7 @@ import tutor.assignmentservice.exam.CatalogDtos.Page;
 import tutor.assignmentservice.security.CurrentUser;
 
 @Service
+@RequiredArgsConstructor
 class ImportConfigs {
     private static final int MAX_PAYLOAD_LENGTH = 2_000_000;
     private final ImportSourceRepository sources;
@@ -27,15 +29,6 @@ class ImportConfigs {
     private final ImportPages pages;
     private final ObjectMapper json;
     private final Clock clock;
-
-    ImportConfigs(ImportSourceRepository sources, ImportConfigRepository configs,
-                  ImportPages pages, ObjectMapper json, Clock clock) {
-        this.sources = sources;
-        this.configs = configs;
-        this.pages = pages;
-        this.json = json;
-        this.clock = clock;
-    }
 
     @Transactional(readOnly = true)
     public List<ImportDtos.Source> sources() {

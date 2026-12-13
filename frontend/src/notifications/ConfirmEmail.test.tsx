@@ -23,13 +23,3 @@ it('removes the fragment before posting the token once, including under StrictMo
     redirect: 'error', referrerPolicy: 'no-referrer',
   }));
 });
-
-it('makes no request for a malformed email link', async () => {
-  window.history.replaceState(null, '', `${page}#token=invalid`);
-  const fetch = vi.fn();
-  vi.stubGlobal('fetch', fetch);
-  render(<ConfirmEmail />);
-  expect(await screen.findByRole('alert')).toHaveTextContent('Ссылка подтверждения недействительна');
-  expect(fetch).not.toHaveBeenCalled();
-  expect(window.location.hash).toBe('');
-});

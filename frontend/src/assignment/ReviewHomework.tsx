@@ -109,8 +109,8 @@ function ReviewForm({ initial }: { initial: Review }) {
     </button></Actions>}
     {review.items.map(item => {
       const mark = marks[item.id] ?? savedMark(item);
-      return <article className="edu-panel edu-form-stack edu-review-task" key={item.id} aria-label={`Задача ${item.position}`}>
-        <h3>Задача {item.position} · до {item.maxScore} баллов</h3>
+      return <article className="edu-panel edu-form-stack edu-review-task" key={item.id} aria-label={`Задание ${item.position}`}>
+        <h3>Задание {item.position} · до {item.maxScore} баллов</h3>
         <TaskText text={item.statement} images={item.images} />
         <p>Ответ ученика: {formatAnswer(item, item.answer.body) || (item.attachments.length ? 'в приложенных файлах' : '—')}</p>
         <SolutionFiles files={item.attachments} />
@@ -134,8 +134,8 @@ function ReviewForm({ initial }: { initial: Review }) {
     {editable ? <Field label="Общий комментарий ученику"><textarea rows={1} maxLength={4000} value={comment} disabled={action.busy}
       onChange={event => { setComment(event.target.value); setNotice(''); }} /></Field>
       : review.teacherComment && <p>Комментарий ученику: {review.teacherComment}</p>}
-    {draft && !everyManualGraded && <p className="edu-muted">Оцените все задачи с ручной проверкой. За пропущенную задачу укажите 0.</p>}
-    {invalidGrade && <Feedback message="Введите целый балл от нуля до максимума задачи." />}
+    {draft && !everyManualGraded && <p className="edu-muted">Оцените все задания с ручной проверкой. За пропущенное задание укажите 0.</p>}
+    {invalidGrade && <Feedback message="Введите целый балл от нуля до максимума задания." />}
     {notice && <p role="status" className="edu-success">{notice}</p>}
     <Feedback message={action.error} />
     <Actions>

@@ -1,5 +1,6 @@
 package tutor.assignmentservice.bank;
 
+import lombok.RequiredArgsConstructor;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.util.HashMap;
@@ -11,12 +12,9 @@ import org.hibernate.Session;
 import org.springframework.stereotype.Repository;
 
 @Repository
+@RequiredArgsConstructor
 class BankRelationsRepository {
     private final EntityManager entities;
-
-    BankRelationsRepository(EntityManager entities) {
-        this.entities = entities;
-    }
 
     boolean subjectExists(int id) {
         return !entities.createNativeQuery("select id from subject where id=:id")

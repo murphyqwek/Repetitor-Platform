@@ -167,13 +167,13 @@ function StudentWorkForm({ initial }: { initial: StudentWork }) {
         <button type="button" className="edu-primary" disabled={action.busy} onClick={start}>Запустить таймер</button></Actions>
     </Modal>}
     {work.items.map(item => <article className="edu-panel edu-form-stack" key={item.id}>
-      <h3>Задача {item.position} · Баллы: {item.maxScore}</h3>
+      <h3>Задание {item.position} · Баллы: {item.maxScore}</h3>
       <TaskText text={item.statement} images={item.images} />
       {editable ? <fieldset className="edu-form-stack" disabled={action.busy}>
-        <legend>Ответ на задачу {item.position}</legend>
+        <legend>Ответ на задание {item.position}</legend>
         <AnswerInput item={item} value={changes[item.id] ?? item.answer.body ?? {}} change={body => change(item, body)} />
         <SolutionFiles files={item.attachments} remove={file => detach(item, file)} />
-        <Field label={`Файл решения задачи ${item.position}`}><input type="file" accept="image/jpeg,image/png,image/webp,application/pdf"
+        <Field label={`Файл решения задания ${item.position}`}><input type="file" accept="image/jpeg,image/png,image/webp,application/pdf"
           onChange={event => {
             const file = event.currentTarget.files?.[0];
             event.currentTarget.value = '';
@@ -185,7 +185,7 @@ function StudentWorkForm({ initial }: { initial: StudentWork }) {
         <p>Ваш ответ: {formatAnswer(item, item.answer.body) || (item.attachments.length ? 'в приложенных файлах' : '—')}</p>
         <SolutionFiles files={item.attachments} />
       </>}
-      {item.result?.effectiveScore != null && <p>Баллы за задачу: {item.result.effectiveScore} из {item.maxScore}.</p>}
+      {item.result?.effectiveScore != null && <p>Баллы за задание: {item.result.effectiveScore} из {item.maxScore}.</p>}
       {item.result?.comment && <p>Комментарий преподавателя: {item.result.comment}</p>}
       <Solution item={item} />
     </article>)}

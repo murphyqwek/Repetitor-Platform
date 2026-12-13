@@ -4,7 +4,8 @@ WORKDIR /workspace
 COPY services/${SERVICE}/gradlew services/${SERVICE}/build.gradle* services/${SERVICE}/settings.gradle* ./
 COPY services/${SERVICE}/gradle/ gradle/
 COPY services/${SERVICE}/src/main/ src/main/
-RUN chmod +x gradlew && ./gradlew --no-daemon bootJar
+RUN --mount=type=cache,id=repetitor-gradle,target=/root/.gradle,sharing=locked \
+    chmod +x gradlew && ./gradlew --no-daemon bootJar
 
 FROM eclipse-temurin:17-jre@sha256:fb2cec8da84e3f086b59e29bf432d372e396fe0c247adcfb89303a28c2e313c0 AS java-app
 WORKDIR /app

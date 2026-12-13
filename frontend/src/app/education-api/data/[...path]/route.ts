@@ -14,7 +14,7 @@ async function proxy(request: NextRequest, { params }: Params) {
     if (!known) return problem(404, 'Раздел не найден.');
     return proxyPublicApi(request, lessonOrigin, path.join('/'), 'Сервис онлайн-занятий недоступен.');
   }
-  if (!(root === 'courses' || root === 'materials' || path.join('/') === 'me/schedule')
+  if (!(root === 'family-chats' || root === 'courses' || root === 'materials' || path.join('/') === 'me/schedule')
       || path.some(part => !/^[a-z\d-]+$/i.test(part))) {
     return problem(404, 'Раздел не найден.');
   }

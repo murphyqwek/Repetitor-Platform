@@ -1,5 +1,6 @@
 package tutor.assignmentservice.imports;
 
+import lombok.RequiredArgsConstructor;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.List;
@@ -15,16 +16,11 @@ import tutor.assignmentservice.exam.CatalogDtos.Page;
 @RestController
 @RequestMapping("/api/v1")
 @PreAuthorize("hasRole('ADMIN')")
+@RequiredArgsConstructor
 class ImportController {
     private final ImportConfigs configs;
     private final ImportJobs jobs;
     private final FipiCatalog catalog;
-
-    ImportController(ImportConfigs configs, ImportJobs jobs, FipiCatalog catalog) {
-        this.configs = configs;
-        this.jobs = jobs;
-        this.catalog = catalog;
-    }
 
     @GetMapping("/import-sources")
     Map<String, List<ImportDtos.Source>> sources() { return Map.of("items", configs.sources()); }

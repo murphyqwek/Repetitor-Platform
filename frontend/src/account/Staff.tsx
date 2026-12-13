@@ -81,23 +81,15 @@ export function Directory({ admin, actorId }: { admin: boolean; actorId: string 
   return <section className="edu-panel">
     <h2>Справочник пользователей</h2>
     <form className="edu-form-bar" onSubmit={search}>
-      <Field label="Кого найти"><select name="type"><option value="STUDENT">Ученика</option><option value="PARENT">Родителя</option></select></Field>
+      <Field label="Кого найти"><select name="type"><option value="STUDENT">Ученика</option><option value="PARENT">Родителя</option><option value="TEACHER">Преподавателя</option>{admin && <option value="ADMIN">Администратора</option>}</select></Field>
       <Field label="Фамилия, имя или отчество"><input name="name" required maxLength={255} /></Field>
       <button className="edu-button">Найти</button>
     </form>
-    {admin && <form className="edu-form-bar" onSubmit={event => {
-      event.preventDefault();
-      const id = String(new FormData(event.currentTarget).get('id') || '').trim();
-      if (id) setActive(id);
-    }}>
-      <Field label="ID пользователя"><input name="id" required placeholder="UUID" pattern="[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}" /></Field>
-      <button className="edu-button">Открыть по ID</button>
-    </form>}
     <Feedback message={result.error} />
     {result.loading && <Loading />}
     {result.data?.content.length === 0 && <p className="edu-muted">Никого не нашли.</p>}
     {result.data?.content.map(item => <div key={item.id} className="edu-row">
-      <div className="edu-grow"><strong>{fullName(item) || item.id}</strong>
+      <div className="edu-grow"><strong>{fullName(item) || 'Без имени'}</strong>
         {item.parents.length > 0 && <div className="edu-muted">Родители: {item.parents.map(fullName).join(', ')}</div>}</div>
       <span className="edu-muted">{item.blocked ? 'Заблокирован' : item.grade != null ? `${item.grade || 'Подготовительный'} класс` : ''}</span>
       <button className="edu-button" onClick={() => setActive(item.id)}>Открыть</button>
@@ -112,7 +104,7 @@ export function Directory({ admin, actorId }: { admin: boolean; actorId: string 
     }}>
       <Feedback message={person.error || action.error} />
       {person.loading && <Loading />}
-      {person.data && <><dl className="edu-key-values"><dt>ID</dt><dd><code>{person.data.id}</code></dd>
+      {person.data && <><dl className="edu-key-values">
         <dt>Статус</dt><dd>{person.data.blocked ? 'Заблокирован' : 'Активен'}</dd></dl>
         {admin && person.data.id !== actorId && <Actions>{confirm
           ? <button className="edu-destructive" disabled={action.busy} onClick={() => void action.run(async () => {

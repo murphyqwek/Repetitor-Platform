@@ -1,5 +1,6 @@
 package tutor.assignmentservice.practice;
 
+import lombok.RequiredArgsConstructor;
 import java.time.Clock;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -12,18 +13,12 @@ import tutor.assignmentservice.common.error.ApiException;
 import tutor.assignmentservice.security.CurrentUser;
 
 @Service
+@RequiredArgsConstructor
 class TaskPractice {
     private final TaskQueries tasks;
     private final StudentTaskSolutionRepository solutions;
     private final ObjectMapper json;
     private final Clock clock;
-
-    TaskPractice(TaskQueries tasks, StudentTaskSolutionRepository solutions, ObjectMapper json, Clock clock) {
-        this.tasks = tasks;
-        this.solutions = solutions;
-        this.json = json;
-        this.clock = clock;
-    }
 
     @Transactional
     public TaskQueries.Grade submit(UUID task, UUID version, JsonNode answer, CurrentUser student) {

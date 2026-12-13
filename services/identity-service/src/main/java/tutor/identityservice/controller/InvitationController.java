@@ -1,5 +1,6 @@
 package tutor.identityservice.controller;
 
+import lombok.RequiredArgsConstructor;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -25,18 +26,12 @@ import tutor.identityservice.service.TeacherRegistrationCodeService;
 
 @RestController
 @RequestMapping("/api/v1/invitations")
+@RequiredArgsConstructor
 public class InvitationController {
     private final InvitationQueryService queries;
     private final InvitationIdempotencyService invitationIdempotencyService;
     private final InvitationCodeService invitationCodeService;
     private final TeacherRegistrationCodeService teacherRegistrationCodeService;
-
-    public InvitationController(InvitationQueryService queries, InvitationIdempotencyService invitationIdempotencyService, InvitationCodeService invitationCodeService, TeacherRegistrationCodeService teacherRegistrationCodeService) {
-        this.queries = queries;
-        this.invitationIdempotencyService = invitationIdempotencyService;
-        this.invitationCodeService = invitationCodeService;
-        this.teacherRegistrationCodeService = teacherRegistrationCodeService;
-    }
 
     @GetMapping("/parents")
     @PreAuthorize("hasAnyRole('TEACHER', 'ADMIN')")

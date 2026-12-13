@@ -1,5 +1,6 @@
 package tutor.educationservice.schedule;
 
+import lombok.RequiredArgsConstructor;
 import java.time.*;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
@@ -13,6 +14,7 @@ import tutor.educationservice.security.CurrentUser;
 import tutor.educationservice.outbox.OutboxWriter;
 
 @Service
+@RequiredArgsConstructor
 public class LessonSeriesService {
     private final LessonSeriesRepository series;
     private final LessonExceptionRepository exceptions;
@@ -22,18 +24,6 @@ public class LessonSeriesService {
     private final ScheduleConflictService conflicts;
     private final OutboxWriter outbox;
     private final LessonExecutionGuards guards;
-
-    public LessonSeriesService(LessonSeriesRepository series, LessonExceptionRepository exceptions, CourseService courses,
-            Clock clock, CursorCodec cursors, ScheduleConflictService conflicts, OutboxWriter outbox, LessonExecutionGuards guards) {
-        this.series = series;
-        this.exceptions = exceptions;
-        this.courses = courses;
-        this.clock = clock;
-        this.cursors = cursors;
-        this.conflicts = conflicts;
-        this.outbox = outbox;
-        this.guards = guards;
-    }
 
     @Transactional
     public SeriesDto create(UUID courseId, LocalDate startDate, List<Integer> weekdays, LocalTime startTime, int durationMinutes, boolean confirmed) {
@@ -45,7 +35,7 @@ public class LessonSeriesService {
 
     @Transactional(readOnly = true)
     public SeriesDto.Page list(UUID courseId, Integer requestedLimit, String cursor) {
-        courses.managed(courseId);
+        courses.requireStaffView(courseId);
         int limit = CursorCodec.limit(requestedLimit);
         String binding = "lesson-series:v1:" + courseId + ":" + CurrentUser.get().id() + ":createdAtDesc,idDesc";
         var after = cursor == null ? null : cursors.decode(cursor, binding);

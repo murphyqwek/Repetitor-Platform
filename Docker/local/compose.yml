@@ -1,4 +1,3 @@
-
 name: repetitor-platform
 
 x-platform-volume: &platform-volume
@@ -154,9 +153,12 @@ services:
       EDUCATION_S3_BUCKET: ${EDUCATION_S3_BUCKET:-education-private}
       EDUCATION_S3_ACCESS_KEY: ${EDUCATION_S3_ACCESS_KEY:?set EDUCATION_S3_ACCESS_KEY in .env}
       EDUCATION_S3_SECRET_KEY: ${EDUCATION_S3_SECRET_KEY:?set EDUCATION_S3_SECRET_KEY in .env}
+      ASSIGNMENT_S3_BUCKET: ${ASSIGNMENT_S3_BUCKET:-assignment-private}
+      ASSIGNMENT_S3_ACCESS_KEY: ${ASSIGNMENT_S3_ACCESS_KEY:?set ASSIGNMENT_S3_ACCESS_KEY in .env}
+      ASSIGNMENT_S3_SECRET_KEY: ${ASSIGNMENT_S3_SECRET_KEY:?set ASSIGNMENT_S3_SECRET_KEY in .env}
     volumes:
       - ./minio/bootstrap.sh:/bootstrap.sh:ro
-    entrypoint: ["/bin/sh", "/bootstrap.sh"]
+    entrypoint: ["/bin/sh", "-ec", "sh /bootstrap.sh education && sh /bootstrap.sh assignment"]
     restart: "no"
 
   education:
@@ -227,24 +229,6 @@ services:
       timeout: 3s
       retries: 20
 
-  assignment-minio-init:
-    image: pgsty/mc:RELEASE.2026-11-12T00-00-00Z@sha256:b532278b7a3747dbab6fe45eebb40a653efa704e6758e24e9d9ec54fc96c1800
-    depends_on:
-      minio:
-        condition: service_healthy
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in .env}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
-      EDUCATION_S3_BUCKET: ${EDUCATION_S3_BUCKET:-education-private}
-      EDUCATION_S3_ACCESS_KEY: ${EDUCATION_S3_ACCESS_KEY:?set EDUCATION_S3_ACCESS_KEY in .env}
-      ASSIGNMENT_S3_BUCKET: ${ASSIGNMENT_S3_BUCKET:-assignment-private}
-      ASSIGNMENT_S3_ACCESS_KEY: ${ASSIGNMENT_S3_ACCESS_KEY:?set ASSIGNMENT_S3_ACCESS_KEY in .env}
-      ASSIGNMENT_S3_SECRET_KEY: ${ASSIGNMENT_S3_SECRET_KEY:?set ASSIGNMENT_S3_SECRET_KEY in .env}
-    volumes:
-      - ./minio/bootstrap.sh:/bootstrap.sh:ro
-    entrypoint: ["/bin/sh", "/bootstrap.sh", "assignment"]
-    restart: "no"
-
   assignment:
     build:
       context: ../..
@@ -286,7 +270,7 @@ services:
         condition: service_healthy
       assignment-postgres:
         condition: service_healthy
-      assignment-minio-init:
+      minio-init:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "curl", "--fail", "--silent", "--max-time", "5", "http://localhost:8080/actuator/health/readiness"]
@@ -347,6 +331,18 @@ services:
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       KAFKA_NUM_PARTITIONS: 3
+    post_start:
+      - command:
+          - /bin/sh
+          - -ec
+          - |
+            for topic in "$$SCHEDULE_TOPIC" "$$ASSIGNMENT_TOPIC"; do
+              /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 \
+                --create --if-not-exists --topic "$$topic" --partitions 3 --replication-factor 1
+            done
+        environment:
+          SCHEDULE_TOPIC: ${EDUCATION_SCHEDULE_TOPIC:-education.schedule.v1}
+          ASSIGNMENT_TOPIC: ${ASSIGNMENT_EVENTS_TOPIC:-assignment.events.v1}
 
     volumes:
       - kafka_data:/var/lib/kafka/data
@@ -368,40 +364,6 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
-
-  notification-topics:
-    profiles: [notification, notification-telegram]
-    image: apache/kafka:4.1.1
-    environment:
-      NOTIFICATION_EDUCATION_ENABLED: ${NOTIFICATION_EDUCATION_ENABLED:-false}
-      EDUCATION_SCHEDULE_TOPIC: ${EDUCATION_SCHEDULE_TOPIC:-education.schedule.v1}
-      NOTIFICATION_ASSIGNMENT_ENABLED: ${NOTIFICATION_ASSIGNMENT_ENABLED:-false}
-      ASSIGNMENT_EVENTS_TOPIC: ${ASSIGNMENT_EVENTS_TOPIC:-assignment.events.v1}
-    entrypoint: ["/bin/sh", "-ec"]
-    command:
-      - |
-        printf '%s\n' 'request.timeout.ms=5000' 'default.api.timeout.ms=7000' > /tmp/topic-admin.properties
-        create_topic() {
-          for attempt in 1 2 3 4 5 6 7 8 9 10; do
-            if /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 \
-              --command-config /tmp/topic-admin.properties --create --if-not-exists \
-              --topic "$$1" --partitions 3 --replication-factor 1; then
-              return 0
-            fi
-            sleep 2
-          done
-          return 1
-        }
-        case "$$NOTIFICATION_EDUCATION_ENABLED" in
-          [Tt][Rr][Uu][Ee]) create_topic "$$EDUCATION_SCHEDULE_TOPIC" ;;
-        esac
-        case "$$NOTIFICATION_ASSIGNMENT_ENABLED" in
-          [Tt][Rr][Uu][Ee]) create_topic "$$ASSIGNMENT_EVENTS_TOPIC" ;;
-        esac
-    depends_on:
-      kafka:
-        condition: service_started
-    restart: "no"
 
   notification:
     profiles: [notification, notification-telegram]
@@ -458,8 +420,8 @@ services:
         condition: service_healthy
       notification-postgres:
         condition: service_healthy
-      notification-topics:
-        condition: service_completed_successfully
+      kafka:
+        condition: service_started
     healthcheck:
       test: ["CMD", "curl", "--fail", "--silent", "--max-time", "5", "http://localhost:8080/actuator/health/readiness"]
       interval: 5s
@@ -504,45 +466,20 @@ services:
       LIVEKIT_PUBLIC_URL: ${LIVEKIT_PUBLIC_URL:-ws://127.0.0.1:${LIVEKIT_HTTP_PORT:-7880}}
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
-      LESSON_DB_URL: jdbc:postgresql://lesson-postgres:5432/online_lesson
-      LESSON_DB_USER: ${LESSON_DB_USER:-online_lesson}
-      LESSON_DB_PASSWORD: ${LESSON_DB_PASSWORD:-}
       LESSON_MONGO_URI: mongodb://online_lesson:${LESSON_MONGO_PASSWORD:-}@lesson-mongo:27017/online_lesson?replicaSet=lesson-rs&serverSelectionTimeoutMS=3000
     ports:
       - "127.0.0.1:${LESSON_PORT:-8083}:8080"
     depends_on:
-      lesson-postgres:
+      education:
         condition: service_healthy
-      lesson-mongo-init:
-        condition: service_completed_successfully
-      lesson-minio-init:
-        condition: service_completed_successfully
-      kafka:
-        condition: service_started
+      lesson-mongo:
+        condition: service_healthy
       livekit:
         condition: service_started
     healthcheck:
       test: ["CMD", "curl", "--fail", "--silent", "--max-time", "5", "http://localhost:8080/actuator/health/readiness"]
       interval: 5s
       timeout: 6s
-      retries: 20
-
-  lesson-postgres:
-    profiles: [lesson]
-    image: postgres:17-alpine
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: online_lesson
-      POSTGRES_USER: ${LESSON_DB_USER:-online_lesson}
-      POSTGRES_PASSWORD: ${LESSON_DB_PASSWORD:-}
-    ports:
-      - "127.0.0.1:${LESSON_DB_HOST_PORT:-5435}:5432"
-    volumes:
-      - lesson_postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d online_lesson"]
-      interval: 5s
-      timeout: 3s
       retries: 20
 
   lesson-mongo:
@@ -567,42 +504,18 @@ services:
       - "127.0.0.1:${LESSON_MONGO_HOST_PORT:-27018}:27017"
     volumes:
       - lesson_mongo_data:/data/db
+      - ./lesson/mongo-init.js:/mongo-init.js:ro
+    post_start:
+      - command: ["mongosh", "--nodb", "--quiet", "/mongo-init.js"]
+        environment:
+          LESSON_MONGO_PASSWORD: ${LESSON_MONGO_PASSWORD:-}
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "quit(db.hello().isWritablePrimary ? 0 : 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
     tmpfs:
       - /tmp:mode=1777
-
-  lesson-mongo-init:
-    profiles: [lesson]
-    image: mongo:8.0.38@sha256:479e85ced54ffb8a40dade1dcde2da2a9ae858515b9415e9cc54bfb8f0575d01
-    environment:
-      LESSON_MONGO_ROOT_PASSWORD: ${LESSON_MONGO_ROOT_PASSWORD:-}
-      LESSON_MONGO_PASSWORD: ${LESSON_MONGO_PASSWORD:-}
-    volumes:
-      - ./lesson/mongo-init.js:/mongo-init.js:ro
-    depends_on:
-      lesson-mongo:
-        condition: service_started
-    entrypoint: ["mongosh", "--nodb", "--quiet", "/mongo-init.js"]
-    restart: "no"
-
-  lesson-minio-init:
-    profiles: [lesson]
-    image: pgsty/mc:RELEASE.2026-11-12T00-00-00Z@sha256:b532278b7a3747dbab6fe45eebb40a653efa704e6758e24e9d9ec54fc96c1800
-    depends_on:
-      minio:
-        condition: service_healthy
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in .env}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
-      EDUCATION_S3_BUCKET: ${EDUCATION_S3_BUCKET:-education-private}
-      EDUCATION_S3_ACCESS_KEY: ${EDUCATION_S3_ACCESS_KEY:?set EDUCATION_S3_ACCESS_KEY in .env}
-      ASSIGNMENT_S3_BUCKET: ${ASSIGNMENT_S3_BUCKET:-assignment-private}
-      ASSIGNMENT_S3_ACCESS_KEY: ${ASSIGNMENT_S3_ACCESS_KEY:?set ASSIGNMENT_S3_ACCESS_KEY in .env}
-      LESSON_S3_ACCESS_KEY: ${LESSON_S3_ACCESS_KEY:-online-lesson-local}
-      LESSON_S3_SECRET_KEY: ${LESSON_S3_SECRET_KEY:-}
-    volumes:
-      - ./minio/bootstrap.sh:/bootstrap.sh:ro
-    entrypoint: ["/bin/sh", "/bootstrap.sh", "lesson"]
-    restart: "no"
 
   livekit:
     profiles: [lesson]
@@ -651,9 +564,6 @@ volumes:
     name: ${REPETITOR_VOLUME_PREFIX:-${COMPOSE_PROJECT_NAME}}_assignment_postgres_data
   notification_postgres_data:
     name: ${REPETITOR_VOLUME_PREFIX:-${COMPOSE_PROJECT_NAME}}_notification_postgres_data
-  lesson_postgres_data:
-    <<: *platform-volume
-    name: ${REPETITOR_VOLUME_PREFIX:-${COMPOSE_PROJECT_NAME}}_lesson_postgres_data
   lesson_mongo_data:
     <<: *platform-volume
     name: ${REPETITOR_VOLUME_PREFIX:-${COMPOSE_PROJECT_NAME}}_lesson_mongo_data

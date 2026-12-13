@@ -1,15 +1,15 @@
 package tutor.educationservice.integration.storage;
 
+import lombok.RequiredArgsConstructor;
 import java.nio.charset.StandardCharsets;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.http.*;
 import org.springframework.stereotype.Component;
 
 @Component
+@RequiredArgsConstructor
 public class FileDownload {
     private final ObjectStorage storage;
-
-    public FileDownload(ObjectStorage storage) { this.storage = storage; }
 
     public ResponseEntity<InputStreamResource> response(String key, String name, String type, long size) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore().cachePrivate())

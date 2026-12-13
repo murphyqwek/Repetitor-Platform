@@ -1,5 +1,6 @@
 package tutor.notificationservice;
 
+import lombok.RequiredArgsConstructor;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -25,17 +26,12 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 @RestController
+@RequiredArgsConstructor
 class NotificationController {
     private static final String CHANNELS = "/api/v1/notifications/me/channels";
     private final BindingService bindings;
     private final IdentityAccess identity;
     private final TelegramConfirmationLimit telegramConfirmations;
-
-    NotificationController(BindingService bindings, IdentityAccess identity, TelegramConfirmationLimit telegramConfirmations) {
-        this.bindings = bindings;
-        this.identity = identity;
-        this.telegramConfirmations = telegramConfirmations;
-    }
 
     record EmailRequest(@NotBlank @Size(max = 512) String email) {}
     record TokenRequest(@NotBlank @Size(max = 43) String token) {}

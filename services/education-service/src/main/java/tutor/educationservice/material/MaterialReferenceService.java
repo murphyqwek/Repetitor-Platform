@@ -1,5 +1,6 @@
 package tutor.educationservice.material;
 
+import lombok.RequiredArgsConstructor;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -8,14 +9,13 @@ import org.springframework.transaction.annotation.Transactional;
 import tutor.educationservice.common.error.ApiException;
 
 @Service
+@RequiredArgsConstructor
 class MaterialReferenceService {
     record Registration(UUID referenceId, UUID fileId, boolean registered) {}
     record Result(Registration body, boolean created) {}
     private record Reference(UUID file, UUID entity) {}
 
     private final JdbcTemplate jdbc;
-
-    MaterialReferenceService(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
     @Transactional
     public Result register(UUID file, UUID id, UUID entity) {

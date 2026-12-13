@@ -1,5 +1,6 @@
 package tutor.notificationservice;
 
+import lombok.RequiredArgsConstructor;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -10,6 +11,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 @Repository
+@RequiredArgsConstructor
 class EmailConfirmationQueue {
     private static final Duration LEASE = Duration.ofSeconds(60);
     private static final int MAX_ATTEMPTS = 5;
@@ -17,12 +19,6 @@ class EmailConfirmationQueue {
     private final EmailConfirmationRepository queue;
     private final BindingStore bindings;
     private final Clock clock;
-
-    EmailConfirmationQueue(EmailConfirmationRepository queue, BindingStore bindings, Clock clock) {
-        this.queue = queue;
-        this.bindings = bindings;
-        this.clock = clock;
-    }
 
     record Claim(UUID id, UUID userId, UUID challengeId, UUID leaseId, Instant expiresAt) {}
     record Prepared(String recipient, byte[] sealedToken, int attempt) {}

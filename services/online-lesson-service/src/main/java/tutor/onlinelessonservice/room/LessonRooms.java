@@ -1,5 +1,6 @@
 package tutor.onlinelessonservice.room;
 
+import lombok.RequiredArgsConstructor;
 import jakarta.annotation.PostConstruct;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
@@ -13,8 +14,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.MongoTemplate;
@@ -33,8 +33,9 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 @Service
+@Slf4j
+@RequiredArgsConstructor
 class LessonRooms {
-    private static final Logger LOG = LoggerFactory.getLogger(LessonRooms.class);
     private static final Set<String> SHAPES = Set.of("rectangle", "diamond", "ellipse", "text", "line", "arrow", "freedraw", "frame", "image");
     private static final Set<String> STROKES = Set.of("line", "arrow", "freedraw");
     private static final Pattern FILE_ID = Pattern.compile("[A-Za-z0-9_-]{1,128}");
@@ -57,13 +58,6 @@ class LessonRooms {
     private final LessonAccess access;
     private final LessonMedia media;
     private final ObjectMapper json;
-
-    LessonRooms(MongoTemplate store, LessonAccess access, LessonMedia media, ObjectMapper json) {
-        this.store = store;
-        this.access = access;
-        this.media = media;
-        this.json = json;
-    }
 
     @PostConstruct
     void indexRooms() {
@@ -155,8 +149,8 @@ class LessonRooms {
         LessonAccess.requireBearer(credential);
         var room = room(id);
         var context = access.require(room.ref(), credential);
-        if (!context.owner() && !context.administrator()) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Завершить занятие может преподаватель или администратор.");
+        if (!context.owner()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Завершить занятие может преподаватель курса.");
         }
         if (room.startedAt() == null) throw conflict("Занятие ещё не началось.");
         expire(byId(id));
@@ -176,14 +170,14 @@ class LessonRooms {
     }
 
     Board board(String id, String credential, Long knownRevision) {
-        var room = active(id, credential, false);
+        var room = active(id, credential);
         if (knownRevision != null && knownRevision == room.revision()) return null;
         return new Board(room.revision(), json.readTree(room.elements()),
                 room.files() == null ? json.createObjectNode() : json.readTree(room.files()));
     }
 
     long saveBoard(String id, String credential, HttpServletRequest request) throws IOException {
-        active(id, credential, true);
+        active(id, credential);
         // Keep the entire scene below MongoDB's 16 MiB document limit.
         final int maxBytes = 12 * 1024 * 1024;
         var bytes = request.getInputStream().readNBytes(maxBytes + 1);
@@ -218,7 +212,7 @@ class LessonRooms {
             }
         }
         validateImages(files, imageIds);
-        active(id, credential, true);
+        active(id, credential);
         var criteria = Criteria.where("_id").is(id).and("active").is(true).and("deadline").gt(Instant.now())
                 .and("revision").is(revision.asLong());
         var result = store.updateFirst(Query.query(criteria),
@@ -232,7 +226,7 @@ class LessonRooms {
         var room = room(id);
         var context = access.require(room.ref(), credential);
         requireActive(room, context);
-        if (context.owner() || context.administrator()) {
+        if (context.owner()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Поднять руку может ученик.");
         }
         var field = "raisedHands." + context.actorId();
@@ -285,7 +279,7 @@ class LessonRooms {
             store.updateFirst(Query.query(Criteria.where("_id").is(room.id()).and("active").is(false)
                     .and("guardId").is(room.guardId())), new Update().unset("guardId"), Room.class);
         } catch (ResponseStatusException failure) {
-            LOG.warn("Could not release schedule reservation {} for lesson {}. Will retry.", room.guardId(), room.id());
+            log.warn("Could not release schedule reservation {} for lesson {}. Will retry.", room.guardId(), room.id());
         }
     }
 
@@ -297,14 +291,11 @@ class LessonRooms {
                 .set("elements", "[]").unset("files").unset("raisedHands"), Room.class);
     }
 
-    private Room active(String id, String credential, boolean editing) {
+    private Room active(String id, String credential) {
         LessonAccess.requireBearer(credential);
         var room = room(id);
         var context = access.require(room.ref(), credential);
         requireActive(room, context);
-        if (editing && !context.owner() && !context.administrator()) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Редактировать доску может преподаватель.");
-        }
         return room;
     }
 
@@ -329,12 +320,11 @@ class LessonRooms {
         var now = Instant.now();
         boolean scheduled = room == null || room.startedAt() == null;
         boolean active = !scheduled && isActive(room, context, now);
-        boolean staff = context.owner() || context.administrator();
         var hands = active && room.raisedHands() != null ? room.raisedHands() : Map.<String, String>of();
         return new View(scheduled ? null : room.id(), context.teacherId(), context.courseTitle(), active ? context.meetingUrl() : null,
                 context.startsAt(), context.endsAt(), scheduled ? "SCHEDULED" : active ? "ACTIVE" : "COMPLETED",
-                scheduled && canStart(context, now), active && staff, active && media.configured(), active && staff,
-                active && !staff, hands.containsKey(context.actorId().toString()),
+                scheduled && canStart(context, now), active && context.owner(), active && media.configured(), active,
+                active && !context.owner(), hands.containsKey(context.actorId().toString()),
                 hands.entrySet().stream().map(hand -> new RaisedHand(hand.getKey(), hand.getValue())).toList());
     }
 

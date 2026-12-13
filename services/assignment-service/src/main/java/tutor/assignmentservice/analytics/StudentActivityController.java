@@ -1,5 +1,6 @@
 package tutor.assignmentservice.analytics;
 
+import lombok.RequiredArgsConstructor;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotNull;
@@ -18,15 +19,12 @@ import tutor.assignmentservice.security.CurrentUser;
 @RestController
 @RequestMapping("/api/v1/activity/me")
 @PreAuthorize("hasRole('STUDENT')")
+@RequiredArgsConstructor
 class StudentActivityController {
     record Pulse(@PositiveOrZero @Max(ActivityWindow.MAX_SAMPLE_MILLIS) int elapsedMillis) {}
     record TaskPulse(@NotNull UUID versionId, @PositiveOrZero @Max(ActivityWindow.MAX_SAMPLE_MILLIS) int elapsedMillis) {}
 
     private final StudentActivityService activity;
-
-    StudentActivityController(StudentActivityService activity) {
-        this.activity = activity;
-    }
 
     @PostMapping("/heartbeat")
     @ResponseStatus(HttpStatus.NO_CONTENT)

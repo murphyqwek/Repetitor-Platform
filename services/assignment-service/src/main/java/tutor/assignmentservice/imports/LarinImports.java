@@ -1,5 +1,6 @@
 package tutor.assignmentservice.imports;
 
+import lombok.RequiredArgsConstructor;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -12,18 +13,12 @@ import tutor.assignmentservice.security.CurrentUser;
 import tutor.assignmentservice.storage.FileService;
 
 @Service
+@RequiredArgsConstructor
 class LarinImports {
     private final LarinClient client;
     private final ImportConfigs configs;
     private final FileService storage;
     private final ObjectMapper json;
-
-    LarinImports(LarinClient client, ImportConfigs configs, FileService storage, ObjectMapper json) {
-        this.client = client;
-        this.configs = configs;
-        this.storage = storage;
-        this.json = json;
-    }
 
     List<LarinClient.Variant> catalog() { return client.catalog(); }
 

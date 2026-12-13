@@ -1,5 +1,6 @@
 package tutor.educationservice.course;
 
+import lombok.RequiredArgsConstructor;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.net.URI;
@@ -12,14 +13,10 @@ import tutor.educationservice.cleanup.DeletionReceipt;
 
 @RestController
 @RequestMapping("/api/v1/courses")
+@RequiredArgsConstructor
 public class CourseController {
     private final CourseService courses;
     private final CourseDeletion deletion;
-
-    public CourseController(CourseService courses, CourseDeletion deletion) {
-        this.courses = courses;
-        this.deletion = deletion;
-    }
 
     public record CreateRequest(@NotBlank String title, UUID teacherId) {}
     public record RenameRequest(@NotBlank String title) {}

@@ -1,5 +1,6 @@
 package tutor.educationservice.material;
 
+import lombok.RequiredArgsConstructor;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.util.List;
@@ -11,16 +12,12 @@ import tutor.educationservice.integration.storage.FileDownload;
 
 @RestController
 @RequestMapping("/api/v1")
+@RequiredArgsConstructor
 public class MaterialAccessController {
     public record FileRule(@NotNull Boolean allowRead) {}
 
     private final MaterialAccessService access;
     private final FileDownload downloads;
-
-    public MaterialAccessController(MaterialAccessService access, FileDownload downloads) {
-        this.access = access;
-        this.downloads = downloads;
-    }
 
     @GetMapping("/materials/folders/{folderId}/course-access")
     public ResponseEntity<List<UUID>> folderGrants(@PathVariable UUID folderId) {

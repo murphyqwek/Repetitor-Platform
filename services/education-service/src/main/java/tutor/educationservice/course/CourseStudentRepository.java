@@ -8,6 +8,21 @@ import org.springframework.data.jpa.repository.*;
 import org.springframework.data.repository.query.Param;
 
 public interface CourseStudentRepository extends JpaRepository<CourseStudent, CourseStudent.Id> {
+    boolean existsByIdAndCanSendMessagesTrue(CourseStudent.Id id);
+
+    @Query("""
+            select distinct s.id.studentId from CourseStudent s join Course c on c.id = s.id.courseId
+            where c.teacherId = :teacherId and c.deletionState = ACTIVE and s.id.studentId in :students
+            order by s.id.studentId
+            """)
+    List<UUID> enrolledWith(@Param("teacherId") UUID teacherId, @Param("students") Collection<UUID> students);
+
+    @Query("""
+            select s.id from CourseStudent s where s.id.courseId in :courses
+            order by s.id.studentId, s.id.courseId
+            """)
+    java.util.stream.Stream<CourseStudent.Id> memberships(@Param("courses") Collection<UUID> courses);
+
     @Query("select s.id.studentId from CourseStudent s where s.id.courseId = :courseId")
     List<UUID> studentIds(@Param("courseId") UUID courseId);
 

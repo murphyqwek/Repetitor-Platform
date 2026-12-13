@@ -1,5 +1,6 @@
 package tutor.assignmentservice.practice;
 
+import lombok.RequiredArgsConstructor;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.util.UUID;
@@ -14,12 +15,11 @@ import tutor.assignmentservice.security.CurrentUser;
 @RestController
 @RequestMapping("/api/v1/tasks/{id}/solve")
 @PreAuthorize("hasRole('STUDENT')")
+@RequiredArgsConstructor
 class TaskPracticeController {
     record Submission(@NotNull UUID versionId, @NotNull JsonNode answer) {}
 
     private final TaskPractice practice;
-
-    TaskPracticeController(TaskPractice practice) { this.practice = practice; }
 
     @PostMapping
     ResponseEntity<TaskQueries.Grade> submit(@PathVariable UUID id, @Valid @RequestBody Submission input) {

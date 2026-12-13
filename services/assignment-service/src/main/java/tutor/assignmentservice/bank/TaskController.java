@@ -1,5 +1,6 @@
 package tutor.assignmentservice.bank;
 
+import lombok.RequiredArgsConstructor;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.UUID;
@@ -16,16 +17,11 @@ import static tutor.assignmentservice.bank.BankDtos.*;
 @RestController
 @RequestMapping("/api/v1/tasks")
 @PreAuthorize("hasAnyRole('TEACHER','ADMIN','STUDENT')")
+@RequiredArgsConstructor
 public class TaskController {
     private final TaskBank bank;
     private final TaskQueries queries;
     private final FileDownload downloads;
-
-    public TaskController(TaskBank bank, TaskQueries queries, FileDownload downloads) {
-        this.bank = bank;
-        this.queries = queries;
-        this.downloads = downloads;
-    }
 
     @GetMapping
     public ResponseEntity<Page<Summary>> list(@Valid @ModelAttribute Filter filter,

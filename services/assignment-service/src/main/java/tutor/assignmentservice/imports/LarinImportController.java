@@ -1,5 +1,6 @@
 package tutor.assignmentservice.imports;
 
+import lombok.RequiredArgsConstructor;
 import java.net.URI;
 import java.util.List;
 import org.springframework.http.CacheControl;
@@ -12,10 +13,9 @@ import org.springframework.web.multipart.MultipartFile;
 @RestController
 @RequestMapping("/api/v1/import-sources/larin")
 @PreAuthorize("hasRole('ADMIN')")
+@RequiredArgsConstructor
 class LarinImportController {
     private final LarinImports imports;
-
-    LarinImportController(LarinImports imports) { this.imports = imports; }
 
     @GetMapping("/catalog")
     List<LarinClient.Variant> catalog() { return imports.catalog(); }

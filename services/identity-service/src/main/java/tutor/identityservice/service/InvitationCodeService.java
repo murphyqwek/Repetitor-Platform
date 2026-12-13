@@ -1,5 +1,6 @@
 package tutor.identityservice.service;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.transaction.annotation.Transactional;
@@ -13,22 +14,13 @@ import java.util.Objects;
 import java.util.UUID;
 
 @Service
+@RequiredArgsConstructor
 public class InvitationCodeService {
     private static final int MAX_GENERATION_ATTEMPTS = 10;
     private static final Duration CODE_TTL = Duration.ofDays(5);
     private final InvitationCodeRepository repository;
     private final CodeHasher codeHasher;
     private final RandomGenerationService randomGenerationService;
-
-    public InvitationCodeService(
-            InvitationCodeRepository repository,
-            CodeHasher codeHasher,
-            RandomGenerationService randomGenerationService
-    ) {
-        this.repository = repository;
-        this.codeHasher = codeHasher;
-        this.randomGenerationService = randomGenerationService;
-    }
 
     @Transactional
     public String createInvitationCode(UUID id) {

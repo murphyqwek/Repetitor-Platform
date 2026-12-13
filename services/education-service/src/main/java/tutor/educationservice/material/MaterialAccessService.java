@@ -1,5 +1,6 @@
 package tutor.educationservice.material;
 
+import lombok.RequiredArgsConstructor;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -14,6 +15,7 @@ import tutor.educationservice.course.CourseService;
 import tutor.educationservice.security.CurrentUser;
 
 @Service
+@RequiredArgsConstructor
 class MaterialAccessService {
     record Rule(UUID courseId, boolean allowRead) {}
     record CourseFile(UUID id, String name, UUID folderId, String contentType, long sizeBytes, java.time.Instant createdAt, String downloadUrl) {
@@ -40,13 +42,6 @@ class MaterialAccessService {
     private final MaterialService materials;
     private final CourseService courses;
     private final CursorCodec cursors;
-
-    MaterialAccessService(JdbcTemplate jdbc, MaterialService materials, CourseService courses, CursorCodec cursors) {
-        this.jdbc = jdbc;
-        this.materials = materials;
-        this.courses = courses;
-        this.cursors = cursors;
-    }
 
     @Transactional(readOnly = true)
     public List<UUID> folderGrants(UUID folder) {

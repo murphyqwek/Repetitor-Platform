@@ -212,7 +212,9 @@ export function Chat({ course, user, manage }: { course: Course; user: Profile; 
       </div>
       {upload.busy && <small className="edu-muted" role="status">Загрузка вложений…</small>}
     </form> : canSendMessages === false ?
-      <p className="edu-compose edu-muted edu-chat-restriction" role="status">Вам ограничили возможность писать в этом чате</p>
+      <p className="edu-compose edu-muted edu-chat-restriction" role="status">
+        {user.roles.includes('STUDENT') ? 'Вам ограничили возможность писать в этом чате' : 'Чат доступен только для чтения'}
+      </p>
       : announcements && <p className="edu-compose edu-muted">Объявления публикует преподаватель.</p>}
     {remove && <Modal title="Удалить сообщение?" close={() => setRemove(undefined)}>
       <p>Сообщение и его вложения пропадут из чата.</p><Feedback message={moderation.error} />

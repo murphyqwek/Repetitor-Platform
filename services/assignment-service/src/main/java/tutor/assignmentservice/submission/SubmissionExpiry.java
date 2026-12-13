@@ -1,15 +1,13 @@
 package tutor.assignmentservice.submission;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 @Component
+@RequiredArgsConstructor
 class SubmissionExpiry {
     private final HomeworkSubmissions submissions;
-
-    SubmissionExpiry(HomeworkSubmissions submissions) {
-        this.submissions = submissions;
-    }
 
     @Scheduled(fixedDelayString = "${assignment.submissions.expiry-delay-ms:15000}", initialDelay = 15000)
     void expire() {

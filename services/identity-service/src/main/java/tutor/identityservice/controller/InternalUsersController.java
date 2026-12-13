@@ -1,9 +1,9 @@
 package tutor.identityservice.controller;
 
+import lombok.RequiredArgsConstructor;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.util.*;
-import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,14 +16,10 @@ import tutor.identityservice.repository.UserRoleRepository;
 @RestController
 @RequestMapping("/internal/v1/users")
 @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+@RequiredArgsConstructor
 public class InternalUsersController {
     private final AppUserRepository users;
     private final UserRoleRepository roles;
-
-    public InternalUsersController(AppUserRepository users, UserRoleRepository roles) {
-        this.users = users;
-        this.roles = roles;
-    }
 
     public record User(UUID id, String firstName, String surname, String patronymic, Set<Role> roles,
                        boolean blocked, boolean profileCompleted) {}
@@ -51,8 +47,7 @@ public class InternalUsersController {
 
     private Result lookup(Set<UUID> ids) {
         if (ids.isEmpty()) return new Result(List.of(), Set.of());
-        var byUser = roles.findAllById_UserIdIn(List.copyOf(ids)).stream().collect(Collectors.groupingBy(
-                row -> row.getId().getUserId(), Collectors.mapping(row -> row.getId().getRole(), Collectors.toSet())));
+        var byUser = roles.rolesByUser(ids);
         var missing = new LinkedHashSet<>(ids);
         var found = users.findAllById(ids).stream().map(u -> {
             missing.remove(u.getId());

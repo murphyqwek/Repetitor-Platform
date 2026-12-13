@@ -1,5 +1,6 @@
 package tutor.notificationservice;
 
+import lombok.RequiredArgsConstructor;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -12,6 +13,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 @Repository
+@RequiredArgsConstructor
 class EventNotificationStore {
     private static final Duration TTL = Duration.ofHours(24);
     private static final Duration LEASE = Duration.ofSeconds(60);
@@ -19,14 +21,6 @@ class EventNotificationStore {
     private final EventDeliveryRepository deliveries;
     private final BindingStore bindings;
     private final Clock clock;
-
-    EventNotificationStore(NotificationInboxRepository inbox, EventDeliveryRepository deliveries,
-                           BindingStore bindings, Clock clock) {
-        this.inbox = inbox;
-        this.deliveries = deliveries;
-        this.bindings = bindings;
-        this.clock = clock;
-    }
 
     record Event(UUID id, String type, Instant occurredAt, String payload) {
         Instant expiry() {

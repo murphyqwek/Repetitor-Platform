@@ -1,0 +1,37 @@
+# Share only build cache and image tags. The runner gives each run its own network and volumes.
+services:
+  nginx:
+    image: rp-clean-e2e-nginx
+    ports: !override ["127.0.0.1::80"]
+  frontend:
+    image: rp-clean-e2e-frontend
+  identity:
+    image: rp-clean-e2e-identity
+    ports: !reset []
+  education:
+    image: rp-clean-e2e-education
+    ports: !reset []
+  assignment:
+    image: rp-clean-e2e-assignment
+    ports: !reset []
+  online-lesson:
+    image: rp-clean-e2e-online-lesson
+    ports: !reset []
+  notification:
+    image: rp-clean-e2e-notification
+  postgres:
+    ports: !reset []
+  education-postgres:
+    ports: !reset []
+  assignment-postgres:
+    ports: !reset []
+  lesson-mongo:
+    ports: !reset []
+  livekit:
+    ports: !reset []
+  redis:
+    ports: !reset []
+  kafka:
+    ports: !reset []
+  minio:
+    ports: !reset []

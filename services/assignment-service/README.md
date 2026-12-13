@@ -8,11 +8,11 @@ Java 17, Spring Boot 4.1.1, Gradle Kotlin DSL. Доступны пробы Actua
 
 ```powershell
 docker compose config --quiet
-docker compose ps -a assignment assignment-postgres assignment-minio-init minio education
-docker compose logs --tail 40 assignment assignment-minio-init
+docker compose ps -a assignment assignment-postgres minio-init minio education
+docker compose logs --tail 40 assignment minio-init
 Invoke-RestMethod http://127.0.0.1:8082/actuator/health/readiness
 Invoke-RestMethod http://127.0.0.1:8082/actuator/health
-docker compose run --rm assignment-minio-init
+docker compose run --rm minio-init
 ```
 
 Дождитесь статуса `healthy` у приложения. Init-контейнер завершается с кодом 0. Повторный bootstrap сохраняет файлы и применяет политику доступа к `files/*` внутри приватного bucket. Локальный сервер S3 — используемый Education форк MinIO Silo. У сервисов отдельные учётные записи и buckets. Том `education_minio_data` хранит объекты, `assignment_postgres_data` хранит отдельную PostgreSQL 17. Flyway использует схему `public` БД `assignment`, Hibernate проверяет схему при старте, JDBC работает в UTC.
@@ -58,7 +58,7 @@ Assignment подписывает внутренние JWT HS256, задаёт i
 
 Каждый защищённый пользовательский запрос сверяется с Identity. Действующие полномочия — пересечение ролей пользователя в JWT и в БД Identity. Блокировка и незавершённый профиль дают 403, исчезнувший пользователь — 401, сбой провайдера или нарушение формата ответа — 503. Вызовы ограничены тайм-аутом соединения 1 с и запроса 3 с. Resolve использует согласованный снимок ACTIVE-курсов, а membership читает актуальный состав. Локальный nginx проксирует только `/api/`. Прежний маршрут Education для material references использует действующую схему доступа до этапа 6.
 
-JUnit-отчёт Assignment доступен в `build/reports/tests/test/index.html`. Тесты поднимают реальные PostgreSQL и S3, дважды запускают тот же bootstrap, проверяют точные байты, запреты доступа, обработку ошибок, JWT и ответы HTTP-провайдеров. Для проверки самих провайдеров служат `EducationContextTest` и `IdentityServiceApplicationTests`. Последний использует отдельную PostgreSQL с БД и пользователем `identity_test` и принимает JDBC URL через `TEST_DATABASE_URL`.
+Отчёт JUnit доступен в `build/reports/tests/test/index.html`. Тесты проверяют конкурентное редактирование, шкалы оценок, права на файлы и обработку импорта. Для проверки выдачи и сдачи заданий через реальные сервисы выполните `node tests/e2e.mjs` из корня проекта.
 
 
 ## Справочники и экзамены, этап 3

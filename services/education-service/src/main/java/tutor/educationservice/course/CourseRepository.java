@@ -14,6 +14,11 @@ public interface CourseRepository extends JpaRepository<Course, UUID> {
             """, nativeQuery = true)
     List<UUID> participantCourses(@Param("userId") UUID userId);
 
+    record Summary(UUID id, String title) {}
+
+    List<Summary> findByTeacherIdAndDeletionStateAndIdInOrderById(UUID teacherId, Course.DeletionState state,
+                                                                 Collection<UUID> courseIds);
+
     Optional<Course> findByIdAndDeletionState(UUID id, Course.DeletionState state);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

@@ -1,5 +1,6 @@
 package tutor.assignmentservice.outbox;
 
+import lombok.RequiredArgsConstructor;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -11,14 +12,10 @@ import tools.jackson.databind.ObjectMapper;
 import tutor.assignmentservice.exam.ExamScoreConverter.Score;
 
 @Service
+@RequiredArgsConstructor
 public class AssignmentOutbox {
     private final AssignmentOutboxRepository events;
     private final ObjectMapper json;
-
-    AssignmentOutbox(AssignmentOutboxRepository events, ObjectMapper json) {
-        this.events = events;
-        this.json = json;
-    }
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void taskImportFailed(UUID jobId, String sourceCode, String status, int processed, int failed, Instant finishedAt) {

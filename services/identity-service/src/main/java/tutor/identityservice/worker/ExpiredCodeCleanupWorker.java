@@ -1,5 +1,6 @@
 package tutor.identityservice.worker;
 
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -13,24 +14,13 @@ import java.time.Instant;
 
 @Component
 @Slf4j
+@RequiredArgsConstructor
 public class ExpiredCodeCleanupWorker {
 
     private final InvitationCodeRepository invitationCodeRepository;
     private final TeacherRegistrationCodeRepository teacherRegistrationCodeRepository;
     private final Clock clock;
     private final InvitationIdempotencyRepository idempotencyRepository;
-
-    public ExpiredCodeCleanupWorker(
-            InvitationCodeRepository invitationCodeRepository,
-            TeacherRegistrationCodeRepository teacherRegistrationCodeRepository,
-            Clock clock,
-            InvitationIdempotencyRepository idempotencyRepository
-    ) {
-        this.invitationCodeRepository = invitationCodeRepository;
-        this.teacherRegistrationCodeRepository = teacherRegistrationCodeRepository;
-        this.clock = clock;
-        this.idempotencyRepository = idempotencyRepository;
-    }
 
     @Scheduled(
             cron = "${identity.cleanup.expired-codes.cron}",

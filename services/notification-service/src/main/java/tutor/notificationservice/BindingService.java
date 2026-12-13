@@ -1,5 +1,6 @@
 package tutor.notificationservice;
 
+import lombok.RequiredArgsConstructor;
 import jakarta.validation.Validator;
 import jakarta.validation.constraints.Email;
 import java.time.Clock;
@@ -15,6 +16,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
+@RequiredArgsConstructor
 class BindingService {
     private static final Duration TTL = Duration.ofHours(2);
     private static final Duration EMAIL_COOLDOWN = Duration.ofMinutes(5);
@@ -23,15 +25,6 @@ class BindingService {
     private final NotificationSettings settings;
     private final Clock clock;
     private final Validator validator;
-
-    BindingService(BindingStore store, BindingSecrets secrets, NotificationSettings settings, Clock clock,
-                   Validator validator) {
-        this.store = store;
-        this.secrets = secrets;
-        this.settings = settings;
-        this.clock = clock;
-        this.validator = validator;
-    }
 
     record EmailAddress(@Email String value) {}
     record EmailState(String bindingStatus, boolean enabled, String maskedEmail, Instant expiresAt, Instant nextRequestAt) {}

@@ -1,5 +1,6 @@
 package tutor.assignmentservice.assignment;
 
+import lombok.RequiredArgsConstructor;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.UUID;
@@ -14,11 +15,9 @@ import static tutor.assignmentservice.assignment.HomeworkDtos.*;
 @RestController
 @RequestMapping("/api/v1")
 @PreAuthorize("hasAnyRole('TEACHER','ADMIN')")
+@RequiredArgsConstructor
 public class HomeworkController {
     private final Homework homework;
-    HomeworkController(Homework homework) {
-        this.homework = homework;
-    }
 
     @GetMapping("/assignment-templates")
     public ResponseEntity<Page<Draft>> drafts(@RequestParam(required = false) UUID teacherId,

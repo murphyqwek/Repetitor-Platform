@@ -1,5 +1,6 @@
 package tutor.assignmentservice.bank;
 
+import lombok.RequiredArgsConstructor;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -19,6 +20,7 @@ import static tutor.assignmentservice.bank.BankDtos.*;
 
 @Service
 @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+@RequiredArgsConstructor
 public class TaskQueries {
     public record Download(String key, String name, String mimeType, long size) {}
     public record Grade(int score, int maximum) {}
@@ -29,16 +31,6 @@ public class TaskQueries {
     private final TaskVersions versions;
     private final CursorCodec cursors;
     private final ObjectMapper json;
-
-    TaskQueries(BankReadRepository repository, BankTaskVersionRepository versionRows, TaskBank bank,
-                TaskVersions versions, CursorCodec cursors, ObjectMapper json) {
-        this.repository = repository;
-        this.versionRows = versionRows;
-        this.bank = bank;
-        this.versions = versions;
-        this.cursors = cursors;
-        this.json = json;
-    }
 
     public Page<Summary> list(Filter filter, Integer requested, String cursor, CurrentUser actor) {
         boolean admin = actor.roles().contains(Role.ADMIN);

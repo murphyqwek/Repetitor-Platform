@@ -11,11 +11,13 @@ import { type Course, type Page, request, useAction, useResource } from './clien
 import { Schedule } from './Schedule';
 import { Roster } from './Roster';
 import { CourseMaterials, Library } from './Materials';
+import { TeacherPicker } from './TeacherPicker';
+import { FamilyChats } from './FamilyChats';
 import { Chat } from './Chat';
 import { Assignments } from '../assignment/Assignments';
 import { useStudentActivity } from '../assignment/StudentActivity';
 
-type Section = 'courses' | 'calendar' | 'library' | 'assignments';
+type Section = 'courses' | 'calendar' | 'library' | 'assignments' | 'family';
 type CourseTab = 'schedule' | 'roster' | 'materials' | 'chat';
 type Scope = 'OWNED' | 'ENROLLED' | 'ALL';
 
@@ -58,7 +60,8 @@ export function Workspace() {
   const navigation = [
     { id: 'courses', label: 'Курсы', icon: LayoutGrid },
     { id: 'calendar', label: 'Расписание', icon: CalendarDays },
-    { id: 'assignments', label: 'Задачи', icon: ClipboardList },
+    ...((teacher || student || user.roles.includes('PARENT')) ? [{ id: 'family' as const, label: 'Семейные чаты', icon: MessageSquare }] : []),
+    { id: 'assignments', label: 'Задания', icon: ClipboardList },
     ...((teacher || admin) ? [{ id: 'library' as const, label: 'Библиотека', icon: FolderOpen }] : []),
   ] as const;
 
@@ -84,6 +87,7 @@ export function Workspace() {
         back={() => setCourseId(undefined)} openLibrary={() => navigate('library')} />
         : <Courses user={user} open={setCourseId} />)}
       {section === 'calendar' && <><PageHeading title="Расписание" /><Schedule /></>}
+      {section === 'family' && <FamilyChats user={user} />}
       {section === 'assignments' && <Assignments user={user} />}
       {section === 'library' && <><PageHeading title="Библиотека" /><Library user={user} /></>}
     </main>
@@ -96,37 +100,33 @@ function PageHeading({ title, children }: { title: string; children?: React.Reac
 
 function Courses({ user, open }: { user: Profile; open: (id: string) => void }) {
   const scopes: { id: Scope; title: string }[] = [];
-  if (user.roles.includes('ADMIN')) scopes.push({ id: 'ALL', title: 'Все курсы' });
-  if (user.roles.includes('TEACHER') || user.roles.includes('ADMIN')) scopes.push({ id: 'OWNED', title: 'Мои курсы' });
+  const teacher = user.roles.includes('TEACHER');
+  const admin = user.roles.includes('ADMIN');
+  if (teacher) scopes.push({ id: 'OWNED', title: 'Мои курсы' });
+  if (teacher || admin) scopes.push({ id: 'ALL', title: 'Все курсы' });
   if (user.roles.includes('STUDENT')) scopes.push({ id: 'ENROLLED', title: 'Мои занятия' });
   const [scope, setScope] = useState(scopes[0].id);
   const [ownerId, setOwnerId] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [extra, setExtra] = useState<Page<Course>>();
-  const path = ownerId ? `/courses?scope=OWNED&teacherId=${encodeURIComponent(ownerId)}` : `/courses?scope=${scope}`;
+  const path = ownerId ? `/courses?scope=ALL&teacherId=${encodeURIComponent(ownerId)}` : `/courses?scope=${scope}`;
   const courses = useResource<Page<Course>>(path);
   const more = useAction();
-  const isManager = scopes.some(value => value.id !== 'ENROLLED');
   const items = [...(courses.data?.items || []), ...(extra?.items || [])];
   const cursor = (extra || courses.data)?.nextCursor;
-  function select(value: Scope) { setScope(value); setOwnerId(''); setExtra(undefined); }
+  function select(value: Scope) { if (scope === value) return; setScope(value); setOwnerId(''); setExtra(undefined); }
 
   return <>
     <PageHeading title="Курсы">
-      {isManager && <button className="edu-primary" onClick={() => setShowCreate(true)}><Plus />Создать курс</button>}
+      {(teacher || admin) && <button className="edu-primary" onClick={() => setShowCreate(true)}><Plus />Создать курс</button>}
     </PageHeading>
     {scopes.length > 1 && <div className="edu-tabs" aria-label="Тип курсов">
       {scopes.map(view => <button key={view.id} aria-pressed={scope === view.id} onClick={() => select(view.id)}>{view.title}</button>)}
     </div>}
-    {scope === 'ALL' && <form className="edu-form-bar" onSubmit={event => {
-      event.preventDefault();
-      const owner = String(new FormData(event.currentTarget).get('teacherId') || '').trim();
-      setOwnerId(owner);
+    {scope === 'ALL' && <TeacherPicker placeholder="Все преподаватели" onSelect={id => {
+      setOwnerId(id);
       setExtra(undefined);
-    }}>
-      <Field label="ID преподавателя"><input name="teacherId" placeholder="Все преподаватели" /></Field>
-      <button className="edu-button">Показать курсы</button>
-    </form>}
+    }} />}
     <Feedback message={courses.error || more.error} />
     {courses.loading && <Loading />}
     {courses.data && items.length === 0 && <Empty icon={<BookOpen />} title="Курсов пока нет" />}
@@ -162,7 +162,8 @@ function CourseForm({ user, course, saved, close }: { user: Profile; course?: Co
   }
   return <Modal title={course ? 'Название курса' : 'Новый курс'} close={close}><form onSubmit={submit}>
     <Field label="Название"><input name="title" defaultValue={course?.title} placeholder="Например, Математика · 9 класс" required maxLength={200} autoFocus /></Field>
-    {chooseTeacher && <Field label="ID другого преподавателя"><input name="teacherId" placeholder="По умолчанию курс ваш" /></Field>}
+    {chooseTeacher && <TeacherPicker required={!user.roles.includes('TEACHER')}
+      placeholder={user.roles.includes('TEACHER') ? 'Мой курс' : 'Выберите преподавателя'} />}
     <Feedback message={action.error} />
     <Actions><button className="edu-button" type="button" onClick={close}>Отмена</button>
       <button className="edu-primary" disabled={action.busy}>{course ? 'Сохранить' : 'Создать курс'}</button></Actions>
@@ -177,10 +178,11 @@ function CourseRoom({ id, user, back, openLibrary }: { id: string; user: Profile
   const current = course.data;
   if (!current) return <><button className="edu-back" onClick={back}><ArrowLeft />Курсы</button>
     {course.loading ? <Loading /> : <Feedback message={course.error} />}</>;
-  const manage = user.roles.includes('ADMIN') || (user.roles.includes('TEACHER') && current.teacherId === user.id);
+  const manage = user.roles.includes('TEACHER') && current.teacherId === user.id;
+  const staff = user.roles.includes('TEACHER') || user.roles.includes('ADMIN');
   const tabs = [
     { id: 'schedule', title: 'Расписание', icon: CalendarDays },
-    ...(manage ? [{ id: 'roster' as const, title: 'Участники', icon: UsersRound }] : []),
+    ...(staff ? [{ id: 'roster' as const, title: 'Участники', icon: UsersRound }] : []),
     { id: 'materials', title: 'Материалы', icon: FolderOpen }, { id: 'chat', title: 'Чат', icon: MessageSquare },
   ] as const;
   return <>
@@ -192,13 +194,14 @@ function CourseRoom({ id, user, back, openLibrary }: { id: string; user: Profile
         <button className="edu-icon edu-danger-text" aria-label="Удалить курс" title="Удалить курс" onClick={() => setDialog('delete')}><Trash2 /></button>
       </div>}
     </PageHeading>
+    {!manage && !user.roles.includes('STUDENT') && <p className="edu-muted">Только просмотр. Изменять курс может его преподаватель.</p>}
     {current.meetingUrl && /^https?:\/\//i.test(current.meetingUrl) &&
       <p><a className="text-link" href={current.meetingUrl} target="_blank" rel="noreferrer">Ссылка на занятие</a></p>}
     <div className="edu-tabs" aria-label="Разделы курса">
       {tabs.map(({ id, title, icon: Icon }) => <button key={id} aria-pressed={tab === id} onClick={() => setTab(id)}><Icon />{title}</button>)}
     </div>
-    {tab === 'schedule' && <Schedule courseId={id} manage={manage} />}
-    {tab === 'roster' && <Roster courseId={id} />}
+    {tab === 'schedule' && <Schedule courseId={id} manage={manage} showSeries={staff} canJoin={manage || user.roles.includes('STUDENT')} />}
+    {tab === 'roster' && <Roster courseId={id} manage={manage} />}
     {tab === 'materials' && <CourseMaterials courseId={id} openLibrary={manage ? openLibrary : undefined} />}
     {tab === 'chat' && <Chat course={current} user={user} manage={manage} />}
     {dialog === 'rename' && <CourseForm user={user} course={current} close={() => setDialog(undefined)} saved={() => course.reload()} />}

@@ -77,7 +77,7 @@ public class EnrollmentService {
     }
 
     public CourseStudentDto.Page list(UUID courseId, Integer requestedLimit, String cursor, String accessToken) {
-        courses.managed(courseId);
+        courses.requireStaffView(courseId);
         int limit = CursorCodec.limit(requestedLimit);
         String binding = "course-students:v1:" + courseId + ":" + CurrentUser.get().id() + ":enrolledAtDesc,studentIdDesc";
         var after = cursor == null ? null : cursors.decode(cursor, binding);
@@ -94,7 +94,7 @@ public class EnrollmentService {
                 throw exception;
             }
         }
-        courses.managed(courseId);
+        courses.requireStaffView(courseId);
         String next = null;
         if (hasMore) {
             var last = items.get(items.size() - 1);

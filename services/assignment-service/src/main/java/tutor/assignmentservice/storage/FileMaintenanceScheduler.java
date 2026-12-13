@@ -1,5 +1,6 @@
 package tutor.assignmentservice.storage;
 
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.EnableScheduling;
@@ -11,13 +12,10 @@ import tutor.assignmentservice.bank.TaskCleanup;
 @EnableScheduling
 @ConditionalOnProperty(name = "assignment.files.cleanup-enabled", havingValue = "true", matchIfMissing = true)
 @Slf4j
+@RequiredArgsConstructor
 class FileMaintenanceScheduler {
     private final FileCleanup cleanup;
     private final TaskCleanup tasks;
-    FileMaintenanceScheduler(FileCleanup cleanup, TaskCleanup tasks) {
-        this.cleanup = cleanup;
-        this.tasks = tasks;
-    }
 
     @Scheduled(fixedDelayString = "${assignment.files.cleanup-delay-ms:10000}", initialDelay = 10000)
     void deleteExpired() { execute(cleanup::runOnce); }

@@ -23,24 +23,11 @@ Invoke-RestMethod http://localhost:8083/actuator/health/readiness
 
 Доска комнаты синхронизируется через HTTP и MongoDB. В этой версии доска одностраничная, загрузка файлов доступна на отдельном стенде предпросмотра, описанном ниже.
 
-Профиль добавляет отдельную базу PostgreSQL, MongoDB 8.0.38 с одноузловым replica set и LiveKit 1.13.11. Используются Kafka и объектное хранилище платформы с отдельным приватным бакетом `online-lesson-private`. Порты публикуются на loopback. Для запуска Java из IDE нужны `LESSON_DB_URL`, `LESSON_DB_USER`, `LESSON_DB_PASSWORD` и `LESSON_MONGO_URI`. Для MongoDB с хоста укажите `127.0.0.1:27018`, `directConnection=true` и `replicaSet=lesson-rs`, поскольку внутри Compose узел объявляет себя как `lesson-mongo:27017`.
+Профиль добавляет MongoDB с одноузловым replica set и LiveKit. Для запуска Java из IDE задайте `LESSON_MONGO_URI`. Для MongoDB с хоста укажите `127.0.0.1:27018`, `directConnection=true` и `replicaSet=lesson-rs`, поскольку внутри Compose узел объявляет себя как `lesson-mongo:27017`.
 
 ## Проверки
 
-Из этого каталога с JDK 17 выполните `./gradlew.bat test bootJar` на Windows или `sh ./gradlew test bootJar` на Linux. Тесты комнаты поднимают временный MongoDB через Docker. Для проверок всей инфраструктуры поднимите профиль и передайте окружение:
-
-| Переменная | Значение для локального стенда |
-| --- | --- |
-| `LESSON_INFRA_TEST` | `true` |
-| `LESSON_HTTP_URL` | `http://localhost:8083` |
-| `LESSON_MONGO_URI` | `mongodb://online_lesson:<password>@127.0.0.1:27018/online_lesson?directConnection=true&replicaSet=lesson-rs&serverSelectionTimeoutMS=3000` |
-| `LESSON_S3_ENDPOINT` | `http://localhost:9000` |
-| `LESSON_S3_ACCESS_KEY`, `LESSON_S3_SECRET_KEY`, `EDUCATION_S3_BUCKET` | Из корневого `.env`. Для старого `.env` Compose использует имена `online-lesson-local` и `education-private` по умолчанию |
-| `LIVEKIT_URL` | `http://localhost:7880` |
-| `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | Из корневого `.env` |
-| `LESSON_KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` |
-
-Проверки работают с изолированными данными и удаляют созданные объекты и комнаты. Для повторного запуска возьмите те же настройки из `.env`.
+Из этого каталога с JDK 17 выполните `./gradlew.bat test bootJar` на Windows или `sh ./gradlew test bootJar` на Linux. Тесты комнаты поднимают временный MongoDB через Docker. Запуск комнаты с участием ученика, выдачу видеотокена LiveKit, изменение доски и завершение занятия проверяет `node tests/e2e.mjs` из корня проекта.
 
 ## Стенд Next.js
 

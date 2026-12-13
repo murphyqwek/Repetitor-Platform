@@ -1,5 +1,6 @@
 package tutor.assignmentservice.imports;
 
+import lombok.RequiredArgsConstructor;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -12,13 +13,12 @@ import tutor.assignmentservice.exam.CatalogDtos.Page;
 import tutor.assignmentservice.security.CurrentUser;
 
 @Component
+@RequiredArgsConstructor
 class ImportPages {
     private static final Position FIRST = new Position(Instant.parse("9999-12-31T23:59:59Z"),
             UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff"));
 
     private final CursorCodec cursors;
-
-    ImportPages(CursorCodec cursors) { this.cursors = cursors; }
 
     Scope scope(String resource, String filters) {
         return new Scope(CurrentUser.get().id(), resource, "import-order", filters);

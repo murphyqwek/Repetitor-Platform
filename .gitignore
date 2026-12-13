@@ -3,6 +3,11 @@
 /.local-docker/
 **/.gradle/
 **/build/
+/services/*/bin/
+*.log
+*.tsbuildinfo
+__pycache__/
+.pytest_cache/
 **/.idea/
 *.iml
 

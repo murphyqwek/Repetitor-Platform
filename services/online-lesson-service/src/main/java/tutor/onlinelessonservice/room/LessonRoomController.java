@@ -1,5 +1,6 @@
 package tutor.onlinelessonservice.room;
 
+import lombok.RequiredArgsConstructor;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.util.Map;
@@ -16,10 +17,9 @@ import tools.jackson.core.JacksonException;
 
 @RestController
 @RequestMapping("/api/v1/online-lessons")
+@RequiredArgsConstructor
 class LessonRoomController {
     private final LessonRooms rooms;
-
-    LessonRoomController(LessonRooms rooms) { this.rooms = rooms; }
 
     @PostMapping("/resolve")
     ResponseEntity<LessonRooms.View> resolve(@RequestBody LessonAccess.Ref ref,

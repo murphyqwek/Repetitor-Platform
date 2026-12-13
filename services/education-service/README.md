@@ -1,4 +1,4 @@
-# Education Service — этапы 1–7
+# Education Service
 
 Java 17, Spring Boot 4.1.1, Gradle 9.8.2 / Kotlin DSL. Работают инфраструктурный каркас,
 PostgreSQL/Flyway/JPA, Actuator и потоковый MinIO-адаптер `ObjectStorage`.
@@ -6,19 +6,28 @@ PostgreSQL/Flyway/JPA, Actuator и потоковый MinIO-адаптер `Obje
 Работают курсы, текущие зачисления, список учеников и локальный флаг запрета отправки сообщений.
 Работают создание/перенос/отмена разовых занятий и месячные календари курса/пользователя.
 Работают бессрочные серии с переносами/отменами вхождений и остановкой по московской дате.
-Материалы и чат пока не реализованы.
+Доступны материалы, общий чат курса и отдельные семейные чаты.
 Публичны только `/actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness`.
 `/api/v1/**` требует Bearer JWT и актуальный доступ в Identity.
 Остальные пути, включая `/internal/**`, закрыты. Lookup другого пользователя по UUID подключён
 к согласованному расширению каталога Identity, см. ADR-002.
+
+## Семейные чаты
+
+Преподаватель выбирает ученика по ФИО и одного из его родителей. `POST /api/v1/family-chats`
+принимает `studentId` и `parentId`, проверяет связь через Identity и открывает один чат на эту тройку.
+`GET /api/v1/family-chats` возвращает чаты текущего участника в порядке последней активности.
+На `/api/v1/family-chats/{id}/messages` GET отдаёт до 50 сообщений от новых к старым с необязательным
+параметром `before`. POST принимает `text` и `clientId` для защиты от повторной отправки.
+Доступ к курсу не даёт доступа к семейной переписке.
 
 ## Курсы
 
 | Метод | Маршрут | Реализованное поведение |
 |---|---|---|
 | POST | `/api/v1/courses` | Создание, 201 + Location; TEACHER создаёт свой, ADMIN может выбрать teacherId |
-| GET | `/api/v1/courses/{courseId}` | ACTIVE курс владельцу/администратору/текущему ученику; недоступный — 404 |
-| PATCH | `/api/v1/courses/{courseId}` | Только title; owner/admin, 200; UUID владельца и другие поля неизменяемы |
+| GET | `/api/v1/courses/{courseId}` | Активный курс видят преподаватели, администраторы и зачисленные ученики |
+| PATCH | `/api/v1/courses/{courseId}` | Владелец с ролью TEACHER может изменить только title |
 | GET | `/api/v1/courses?scope=OWNED\|ENROLLED\|ALL` | ACTIVE only, keyset createdAt DESC/id DESC, limit 30/max100 |
 
 Название обязательно и может повторяться. Не вводится произвольное ограничение в 255 символов.
@@ -34,9 +43,8 @@ ADMIN без TEACHER обязан выбрать teacherId для POST; полу
 дополнительный запрет администратору создать курс для заблокированного владельца контрактом не установлен.
 ADMIN+TEACHER без teacherId действует как преподаватель и создаёт свой курс.
 
-Для OWNED преподаватель получает только свои курсы. ADMIN без TEACHER обязан передать teacherId;
-ADMIN+TEACHER может запросить свои без фильтра или чужие с явным фильтром. ALL доступен только ADMIN,
-teacherId в ALL необязателен. Scope обязателен и выбирается явно, включая пользователей с несколькими ролями.
+OWNED по умолчанию возвращает собственные курсы. ADMIN также может указать teacherId другого преподавателя.
+ALL доступен TEACHER и ADMIN с необязательным фильтром teacherId. Scope обязателен и выбирается явно, включая пользователей с несколькими ролями.
 Курсор привязан к пользователю, scope, фильтру владельца и порядку; перенести его в другой запрос нельзя (400).
 Удаление опорной строки не ломает продолжение; limit+1 определяет hasMore без подсчёта всех строк.
 
@@ -48,7 +56,9 @@ PATCH отклоняет teacherId, meetingUrl, chatMode, deletionState, id и c
 `scope=ENROLLED` требует STUDENT и возвращает ACTIVE курсы с текущим членством пользователя.
 teacherId для этого scope не принимается. После исключения новые чтения курса и ENROLLED сразу закрывают доступ.
 Членство TEACHER+STUDENT в чужом курсе разрешает чтение, но не управление курсом или списком учеников.
-DELETE курса относится к этапу 16 и пока отсутствует. Правила расписания/чата/материалов не добавлены.
+Изменять и удалять курс, менять его расписание, управлять материалами курса и модерировать чат
+может только преподаватель-владелец. Роль ADMIN сама по себе даёт только просмотр уже созданных курсов.
+Ссылка на встречу и доступ к онлайн-занятию доступны владельцу и зачисленным ученикам.
 
 Примеры PowerShell с JWT Identity в локальной `$env:EDUCATION_ACCESS_TOKEN` (токен не коммитить):
 
@@ -66,7 +76,7 @@ Invoke-RestMethod -Method Patch -Uri "http://localhost:8081/api/v1/courses/$($co
 
 ## Зачисления
 
-Все четыре маршрута доступны владельцу курса и ADMIN. Ученику список участников недоступен.
+Список читают TEACHER и ADMIN. Изменять состав и права учеников может только преподаватель-владелец.
 
 | Метод | Маршрут относительно `/api/v1/courses/{courseId}` | Результат |
 |---|---|---|
@@ -86,8 +96,7 @@ Identity lookup проходит до write transaction; запись берёт
 
 Блокировка в Identity запрещает доступ ученика, но оставляет его в составе курса с актуальным blocked=true.
 canSendMessages=false не ограничивает чтение курса. PATCH отсутствующего членства — 404.
-Повторное зачисление создаёт новый enrolledAt и сбрасывает canSendMessages в true. DELETE удаляет только членство;
-таблицы истории чата на этом этапе ещё нет. Не реализованы отправка сообщений и ограничения ANNOUNCEMENTS.
+Повторное зачисление создаёт новый enrolledAt и сбрасывает canSendMessages в true. DELETE удаляет только членство.
 
 При зачислении сервис проверяет будущие занятия ученика во всех активных курсах. При пересечении повторите команду с confirmConflicts=true после просмотра предупреждения.
 
@@ -108,10 +117,10 @@ Invoke-RestMethod -Uri 'http://localhost:8081/api/v1/courses?scope=ENROLLED' -He
 
 | Метод | Маршрут | Результат |
 |---|---|---|
-| POST | `/api/v1/courses/{courseId}/lessons` | owner/admin; startsAt/endsAt, optional confirmConflicts; 201 + SINGLE DTO/Location |
-| PATCH | `/api/v1/courses/{courseId}/lessons/{lessonId}` | owner/admin; оба новых времени, optional reason/confirmConflicts; 200 |
-| POST | `/api/v1/courses/{courseId}/lessons/{lessonId}/cancel` | owner/admin; `{reason?}`; физическое удаление, 204 |
-| GET | `/api/v1/courses/{courseId}/schedule?month=2026-12` | владелец/admin/текущий ученик; календарь одного московского месяца |
+| POST | `/api/v1/courses/{courseId}/lessons` | Только преподаватель-владелец. startsAt/endsAt, optional confirmConflicts; 201 + SINGLE DTO/Location |
+| PATCH | `/api/v1/courses/{courseId}/lessons/{lessonId}` | Только преподаватель-владелец. оба новых времени, optional reason/confirmConflicts; 200 |
+| POST | `/api/v1/courses/{courseId}/lessons/{lessonId}/cancel` | Только преподаватель-владелец. `{reason?}`; физическое удаление, 204 |
+| GET | `/api/v1/courses/{courseId}/schedule?month=2026-12` | TEACHER, ADMIN и зачисленный ученик. календарь одного московского месяца |
 | GET | `/api/v1/me/schedule?month=2026-12` | собственные курсы TEACHER и текущие зачисления STUDENT без дублей |
 
 Тело создания/переноса принимает ISO timestamps с явным offset или Z. Длительность строго 5–300 минут,
@@ -151,7 +160,7 @@ Idempotency-Key необязателен и не дедуплицирует со
 ```
 
 ```powershell
-# $course и $headers — курс и Bearer JWT его владельца/ADMIN из примера выше.
+# $course и $headers — курс и Bearer JWT его владельца из примера выше.
 $lessons = "http://localhost:8081/api/v1/courses/$($course.id)/lessons"
 $body = @{ startsAt = '2026-12-01T17:00:00+03:00'; endsAt = '2026-12-01T18:30:00+03:00'; confirmConflicts = $false } | ConvertTo-Json
 $lesson = Invoke-RestMethod -Method Post -Uri $lessons -Headers $headers -ContentType 'application/json' -Body $body
@@ -164,7 +173,7 @@ Invoke-RestMethod -Method Post -Uri "$lessons/$($lesson.singleLessonId)/cancel" 
 
 ## Бессрочные серии
 
-Все команды и список правил доступны владельцу курса/ADMIN. Ученик получает вхождения в календаре.
+Список правил видят TEACHER и ADMIN. Команды доступны только преподавателю-владельцу. Ученик получает вхождения в календаре.
 
 | Метод | Маршрут относительно `/api/v1/courses/{courseId}/lesson-series` | Результат |
 |---|---|---|
@@ -204,7 +213,7 @@ Exception query дополнительно выбирает перенесённ
 При создании серии проверяются 30 московских календарных дней от более поздней из дат начала серии и сегодняшнего дня.
 
 ```powershell
-# $course, $headers — существующий курс и Bearer JWT владельца/ADMIN.
+# $course, $headers — существующий курс и Bearer JWT владельца.
 $seriesUrl = "http://localhost:8081/api/v1/courses/$($course.id)/lesson-series"
 $body = @{ startDate = '2026-12-01'; weekdays = @(2, 4); startTime = '17:00'; durationMinutes = 90 } | ConvertTo-Json
 $rule = Invoke-RestMethod -Method Post -Uri $seriesUrl -Headers $headers -ContentType 'application/json' -Body $body
@@ -296,8 +305,7 @@ CSRF выключен для этого API с токеном в заголов�
 Блокировка закрывает следующий запрос с тем же JWT; `blocked=true` и Identity 403 дают отказ 403.
 Identity 401 даёт 401, отсутствие собственного аккаунта — 403. Timeout/недоступность/5xx/невалидный
 профиль — 503 `IDENTITY_UNAVAILABLE`. Преподаватель с незаполненным профилем получает 403,
-согласно существующим правилам Identity. Роль TEACHER дополнительно требует совпадения владельца;
-само наличие роли не доказывает доступ к чужому курсу. Отдельный PARENT не даёт прав Education.
+согласно существующим правилам Identity. Роль PARENT даёт доступ только к своим семейным чатам.
 
 Security и MVC возвращают `application/problem+json` с `code`. Неверные UUID/limit/cursor/JSON — 400;
 DTO validation — 422; также поддержаны 401/403/404/409/413/415/503. В ошибки не попадают токены,
@@ -309,7 +317,7 @@ scope: пользователь, курс, фильтры и порядок до
 для будущей истории чата предусмотрен default 50. Список курсов использует этот курсор.
 
 `IdentityClient.user(accessToken, id)` вызывает `GET /api/v1/directory/users/{id}` в обновлённом Identity.
-Доступ к каталогу — TEACHER/ADMIN; ответ содержит только UUID, ФИО, роли и blocked. Для несуществующего
+Доступ к каталогу — TEACHER/ADMIN; ответ содержит UUID, ФИО, роли, blocked и parentIds. Для несуществующего
 целевого UUID возвращается 404 `USER_NOT_FOUND`, для timeout/недоступности/плохого ответа — 503.
 При зачислении Education проверяет роль STUDENT и статус блокировки по этому ответу. Логины, пароли и прочие поля через этот lookup не возвращаются.
 Если Identity был запущен ранее, перезапустите его из обновлённых исходников/нового jar.
@@ -386,75 +394,14 @@ $env:JAVA_TOOL_OPTIONS = '-Duser.timezone=UTC'
 
 ## Тесты
 
-Из `services/education-service`:
+Основная проверка платформы запускается из корня командой `node tests/e2e.mjs`. Для проверки самого сервиса выполните `./gradlew test` в этом каталоге (Windows — `.\gradlew.bat test`). Нужны JDK 17 и Docker для Testcontainers.
 
-```bash
-./gradlew --version
-./gradlew clean test
-./gradlew bootJar
-```
+- `EducationContextTest` обновляет старую БД до текущей схемы и проверяет сохранность зачислений при повторном запуске.
+- `EducationLocalProfileTest` проверяет состав получателей заданий и зачисления в профиле local.
+- `MaterialHttpTest` проверяет права доступа к папкам и файлам, а также запрет удаления используемых материалов.
+- HTTP-тесты курсов, расписания и чата покрывают права доступа, одновременные изменения, повторные запросы и удаление данных.
 
-В Windows PowerShell эквиваленты: `.\gradlew.bat --version`, `.\gradlew.bat clean test`,
-`.\gradlew.bat bootJar`. Git Bash поддерживает исходные команды `./gradlew`.
-Docker-сборка действительно выполняет Linux `./gradlew --no-daemon bootJar` внутри JDK17 stage.
-
-- `StorageUnitTest`: генератор ключей, уникальность, метаданные, конфигурация без секретов,
-  отсутствие утечки других credentials в ошибке запуска, закрытие upload stream.
-- `EducationContextTest`: реальная изолированная PostgreSQL 17, Flyway, UTC, HTTP health,
-  закрытые пути, readiness 503, повторная миграция без потери данных и keyset с равными timestamps/удалённым anchor.
-  Только S3-клиент здесь замокан для независимости проверки контекста.
-- `EducationLocalProfileTest`: те же проверки с изолированным профилем local.
-- `SecurityHttpTest`: настоящий HTTP Resource Server с generated RSA test keys, подписанными JWT,
-  PostgreSQL и локальным HTTP Identity stub. Проверяются плохая подпись/issuer/время/claims,
-  несколько ролей, owner/admin/student, блокировка без кеша, отзыв ролей, Identity 403/503/timeout,
-  невалидные профили, Problem JSON, DTO/UUID/limit/cursor/multipart и закрытые internal paths.
-  Тестовые контроллеры существуют только в src/test и не попадают в jar/image.
-- `CursorCodecTest`: round-trip, уникальность nonce, scope, tampering, expiry, ключи и лимиты.
-- `IdentityLookupTest`: реальный HTTP lookup, точный UUID/cookie, blocked/роли, 404 vs 503,
-  redirects, плохие ответы, timeout и ошибка соединения.
-- `CourseHttpTest`: настоящий HTTP, подписанные JWT, PostgreSQL и HTTP Identity stub;
-  CRUD/Location/DTO/roles/owner/admin, строгий PATCH, scopes/filters/limits, keyset с равными timestamps,
-  удалённый anchor, scope-bound cursor, concurrent create и PATCH против DELETING с реальным SQL lock,
-  DB constraints и upgrade V1 → V2 → V3 без потери существующих данных; зачисление/исключение/повторное
-  зачисление, текущие blocked/name, ошибки Identity, права участников с несколькими ролями, ENROLLED,
-  roster pagination, конкурентный POST и гонки enrollment/DELETE/permissions/roster с DELETING.
-- `EducationInfrastructureTest`: настоящие Silo + mc + PostgreSQL через Testcontainers;
-  PUT/GET/STAT/DELETE бинарных данных, Content-Type/size, unknown-length multipart,
-  повторное удаление, missing object, anonymous 403, ограничение префиксов,
-  повторный bootstrap, неверные credentials, downtime/readiness и сохранение объекта после restart.
-  Недоступность Docker или registry завершает этот suite ошибкой, а не успешным skip.
-- `ScheduleHttpTest`: настоящий HTTP/JWT/PostgreSQL и общий с курсами Identity HTTP fixture;
-  create/move/cancel, offset/UTC, точные 5–300 минут, месячные границы/overlap, teacher/student/admin/multiple roles,
-  me union без дублей, исключение, DELETING и реальные SQL lock гонки, upgrade V3 → V4, optional Idempotency-Key.
-- `CalendarTimeTest`: московские границы и 28/29 дней февраля под UTC/Los_Angeles/Tokyo timezone JVM.
-- `SeriesHttpTest`: реальные HTTP/JWT/PostgreSQL, бессрочные правила/weekdays/переносы/cancel/stop,
-  15→25 декабря/stop20, cross-month и будущий originalDate, права/current membership,
-  concurrent upsert/cancel, SQL lock/DELETING, keyset правил, upgrade V4 → V5/arrays/exception constraints.
-- `RecurringCalendarTest`: виртуальные/перенесённые вхождения в UTC/Los_Angeles/Tokyo; дополнительно
-  HTTP/PostgreSQL suite серий запускался с JVM America/Los_Angeles.
-
-Для отдельной диагностики контекста и unit-тестов (не заменяет полный S3 suite):
-
-```powershell
-.\gradlew.bat test --tests '*StorageUnitTest' --tests '*EducationContextTest'
-```
-
-HTML-отчёт: `build/reports/tests/test/index.html`, XML: `build/test-results/test`.
-Журнал этапа 1: `../../docs/артефакты/education-service/verification.md`;
-этапа 2: `../../docs/артефакты/education-service/stage-2-verification.md`;
-этапа 3: `../../docs/артефакты/education-service/stage-3-verification.md`;
-этапа 4: `../../docs/артефакты/education-service/stage-4-verification.md`;
-этапа 5: `../../docs/артефакты/education-service/stage-5-verification.md`;
-этапа 6: `../../docs/артефакты/education-service/stage-6-verification.md`.
-
-Тестовый JVM heap ограничен 64–384 MiB, Mockito использует self-attach без дополнительного JVM-процесса.
-При недостатке памяти Windows тесты завершаются ошибкой; suite не пропускается и проверки не ослабляются.
-
-`put` принимает владение входным потоком и закрывает его; поток из `get` закрывает вызывающий код.
-`size >= 0` задаёт известный размер, `-1` использует multipart с блоком 10 MiB.
-Содержимое не загружается целиком в память адаптера. SDK-ошибки преобразуются в `NOT_FOUND` /
-`UNAVAILABLE` без исходных сообщений, object keys и secrets. Материалы не получают ограничения
-20 МБ/whitelist чата; эти правила будут реализованы только на соответствующем этапе.
+Отчёты Gradle находятся в `build/reports/tests/test/index.html` и `build/test-results/test`.
 
 ## Docker-образ и данные
 

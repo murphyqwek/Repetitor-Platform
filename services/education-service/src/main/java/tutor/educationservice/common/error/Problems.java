@@ -1,5 +1,6 @@
 package tutor.educationservice.common.error;
 
+import lombok.RequiredArgsConstructor;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import org.springframework.http.HttpStatus;
@@ -9,10 +10,9 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
 @Component
+@RequiredArgsConstructor
 public class Problems {
     private final ObjectMapper mapper;
-
-    public Problems(ObjectMapper mapper) { this.mapper = mapper; }
 
     public static ProblemDetail body(HttpStatus status, String code, String detail) {
         var problem = ProblemDetail.forStatusAndDetail(status, detail);

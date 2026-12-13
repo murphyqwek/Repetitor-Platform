@@ -1,12 +1,6 @@
 spring:
   application:
     name: online-lesson-service
-  datasource:
-    url: ${LESSON_DB_URL}
-    username: ${LESSON_DB_USER}
-    password: ${LESSON_DB_PASSWORD}
-    hikari:
-      connection-timeout: 3000
   mongodb:
     uri: ${LESSON_MONGO_URI}
     representation:
@@ -27,4 +21,4 @@ management:
         enabled: true
       group:
         readiness:
-          include: readinessState,db,mongo
+          include: readinessState,mongo

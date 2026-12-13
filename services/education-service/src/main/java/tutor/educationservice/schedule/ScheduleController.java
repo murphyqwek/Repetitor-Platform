@@ -1,5 +1,6 @@
 package tutor.educationservice.schedule;
 
+import lombok.RequiredArgsConstructor;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.net.URI;
@@ -11,14 +12,10 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/v1")
+@RequiredArgsConstructor
 public class ScheduleController {
     private final SingleLessonService lessons;
     private final CalendarService calendars;
-
-    public ScheduleController(SingleLessonService lessons, CalendarService calendars) {
-        this.lessons = lessons;
-        this.calendars = calendars;
-    }
 
     public record CreateRequest(@NotNull OffsetDateTime startsAt, @NotNull OffsetDateTime endsAt, Boolean confirmConflicts) {}
     public record MoveRequest(@NotNull OffsetDateTime startsAt, @NotNull OffsetDateTime endsAt, String reason, Boolean confirmConflicts) {}

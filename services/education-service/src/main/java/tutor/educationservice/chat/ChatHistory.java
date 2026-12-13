@@ -1,5 +1,6 @@
 package tutor.educationservice.chat;
 
+import lombok.RequiredArgsConstructor;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
@@ -15,6 +16,7 @@ import tutor.educationservice.course.CourseService;
 import tutor.educationservice.security.Role;
 
 @Service
+@RequiredArgsConstructor
 class ChatHistory {
     record Settings(ChatMode mode) {}
     record Page(List<ChatMessage> messages, String nextCursor, boolean hasMore, boolean canSendMessages) {}
@@ -24,14 +26,6 @@ class ChatHistory {
     private final CursorCodec cursors;
     private final ChatAttachments attachments;
     private final ChatAccess access;
-
-    ChatHistory(CourseService courses, JdbcTemplate jdbc, CursorCodec cursors, ChatAttachments attachments, ChatAccess access) {
-        this.courses = courses;
-        this.jdbc = jdbc;
-        this.cursors = cursors;
-        this.attachments = attachments;
-        this.access = access;
-    }
 
     public Settings settings(UUID course) { return new Settings(courses.get(course).chatMode()); }
 

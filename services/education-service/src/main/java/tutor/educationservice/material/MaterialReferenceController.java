@@ -1,5 +1,6 @@
 package tutor.educationservice.material;
 
+import lombok.RequiredArgsConstructor;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.util.UUID;
@@ -8,13 +9,12 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/internal/v1/materials/{fileId}/references")
+@RequiredArgsConstructor
 public class MaterialReferenceController {
     public enum ConsumerService { ASSIGNMENT }
     public record RegistrationRequest(@NotNull UUID referenceId, @NotNull ConsumerService consumerService, @NotNull UUID consumerEntityId) {}
 
     private final MaterialReferenceService references;
-
-    public MaterialReferenceController(MaterialReferenceService references) { this.references = references; }
 
     @PostMapping
     public ResponseEntity<MaterialReferenceService.Registration> register(@PathVariable UUID fileId, @Valid @RequestBody RegistrationRequest body) {

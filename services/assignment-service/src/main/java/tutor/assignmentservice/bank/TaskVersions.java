@@ -1,5 +1,6 @@
 package tutor.assignmentservice.bank;
 
+import lombok.RequiredArgsConstructor;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
@@ -15,6 +16,7 @@ import tutor.assignmentservice.storage.StoredFiles;
 import static tutor.assignmentservice.bank.BankDtos.*;
 
 @Repository
+@RequiredArgsConstructor
 class TaskVersions {
     record Content(String statement, String explanation, AnswerType answerType, JsonNode config, JsonNode correct,
                    int maxScore, Set<Integer> topics, Set<UUID> positions) {}
@@ -26,15 +28,6 @@ class TaskVersions {
     private final ObjectMapper json;
     private final StoredFiles files;
     private final Clock clock;
-
-    TaskVersions(BankTaskVersionRepository repository, BankRelationsRepository relations,
-                 ObjectMapper json, StoredFiles files, Clock clock) {
-        this.repository = repository;
-        this.relations = relations;
-        this.json = json;
-        this.files = files;
-        this.clock = clock;
-    }
 
     Row active(UUID taskId, UUID versionId) {
         var row = repository.findByTaskIdAndIdAndPublicationState(taskId, versionId, "ACTIVE")

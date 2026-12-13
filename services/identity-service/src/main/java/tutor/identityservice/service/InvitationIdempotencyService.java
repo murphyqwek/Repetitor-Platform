@@ -1,5 +1,6 @@
 package tutor.identityservice.service;
 
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
@@ -14,6 +15,7 @@ import java.util.UUID;
 
 @Service
 @Slf4j
+@RequiredArgsConstructor
 public class InvitationIdempotencyService {
     public enum Operation {
         PARENT_INVITATION,
@@ -23,14 +25,6 @@ public class InvitationIdempotencyService {
     private final StringRedisTemplate redis;
     private final InvitationCreationService creationService;
     private final Clock clock;
-
-    public InvitationIdempotencyService(
-            StringRedisTemplate redis, InvitationCreationService creationService, Clock clock
-    ) {
-        this.redis = redis;
-        this.creationService = creationService;
-        this.clock = clock;
-    }
 
     public String create(String key, UUID userId, Operation operation) {
         Objects.requireNonNull(userId, "User ID must not be null");

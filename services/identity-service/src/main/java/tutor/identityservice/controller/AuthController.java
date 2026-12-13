@@ -1,5 +1,6 @@
 package tutor.identityservice.controller;
 
+import lombok.RequiredArgsConstructor;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -18,25 +19,13 @@ import tutor.identityservice.service.TeacherRegistrationCodeService;
 
 @RestController
 @RequestMapping("/api/v1/auth")
+@RequiredArgsConstructor
 public class AuthController {
     private final AuthService authService;
     private final CreateUserService createUserService;
     private final TeacherRegistrationCodeService teacherCodes;
     private final CookieCsrfTokenRepository csrfTokenRepository;
     private final CookieService cookieService;
-
-    public AuthController(
-            AuthService authService,
-            CreateUserService createUserService,
-            TeacherRegistrationCodeService teacherCodes,
-            CookieCsrfTokenRepository csrfTokenRepository,
-            CookieService cookieService) {
-        this.authService = authService;
-        this.createUserService = createUserService;
-        this.teacherCodes = teacherCodes;
-        this.csrfTokenRepository = csrfTokenRepository;
-        this.cookieService = cookieService;
-    }
 
     @PostMapping("/register/parent")
     public ResponseEntity<Void> registerParent(@Valid @RequestBody RegistrateDTO body,

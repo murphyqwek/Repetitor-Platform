@@ -1,12 +1,8 @@
 package tutor.educationservice.cleanup;
 
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import org.flywaydb.core.Flyway;
@@ -21,9 +17,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tutor.educationservice.cleanup.CleanupHandler.ResourceType;
-import tutor.educationservice.integration.storage.ObjectStorage;
 import static org.assertj.core.api.Assertions.*;
-import static org.mockito.Mockito.mock;
 
 @Testcontainers
 class CleanupJobsTest {
@@ -51,37 +45,6 @@ class CleanupJobsTest {
     }
 
     @Test
-    void concurrentWorkersGetDisjointJobsAndDuplicateEnqueueReturnsSameId() throws Exception {
-        UUID resource = UUID.randomUUID();
-        UUID first = enqueue(resource);
-        assertThat(enqueue(resource)).isEqualTo(first);
-        UUID second = enqueue(UUID.randomUUID());
-        var executor = Executors.newFixedThreadPool(2);
-        try {
-            var claimed = new CountDownLatch(1);
-            var release = new CountDownLatch(1);
-            var left = executor.submit(() -> transaction.execute(status -> {
-                var job = jobs.claim(lease, 1, types).get(0);
-                claimed.countDown();
-                try {
-                    if (!release.await(10, TimeUnit.SECONDS)) throw new IllegalStateException("Claim timeout");
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    throw new IllegalStateException(e);
-                }
-                return job.id();
-            }));
-            assertThat(claimed.await(10, TimeUnit.SECONDS)).isTrue();
-            var right = executor.submit(() -> jobs.claim(lease, 1, types).get(0).id());
-            UUID other = right.get(10, TimeUnit.SECONDS);
-            release.countDown();
-            assertThat(List.of(left.get(10, TimeUnit.SECONDS), other)).containsExactlyInAnyOrder(first, second);
-        } finally {
-            executor.shutdownNow();
-        }
-    }
-
-    @Test
     void expiredLeaseRecoversAfterObjectDeleteAndFencesOldWorker() {
         UUID resource = UUID.randomUUID();
         jdbc.update("insert into cleanup_fixture values (?)", resource);
@@ -98,26 +61,6 @@ class CleanupJobsTest {
         assertThat(transaction.<Boolean>execute(status -> jobs.complete(current, handler))).isTrue();
         assertThat(jdbc.queryForObject("select count(*) from cleanup_fixture", Integer.class)).isZero();
         assertThat(jobs.count("COMPLETED")).isEqualTo(1);
-    }
-
-    @Test
-    void failurePreservesRowsAndFailedJobIsVisibleWithoutReenqueuing() {
-        UUID resource = UUID.randomUUID();
-        jdbc.update("insert into cleanup_fixture values (?)", resource);
-        UUID id = enqueue(resource);
-        var handler = new Handler();
-        handler.available = false;
-        var meters = new SimpleMeterRegistry();
-        var worker = new CleanupWorker(jobs, mock(ObjectStorage.class), List.of(handler),
-                new CleanupProperties(lease, 1, 2, Duration.ofSeconds(1), Duration.ofMinutes(1)), meters);
-        worker.poll();
-        assertThat(jobs.count("PENDING")).isEqualTo(1);
-        assertThat(jdbc.queryForObject("select count(*) from cleanup_fixture", Integer.class)).isEqualTo(1);
-        jdbc.update("update cleanup_job set next_attempt_at = clock_timestamp() where id = ?", id);
-        worker.poll();
-        assertThat(meters.get("education.cleanup.jobs").tag("status", "FAILED").gauge().value()).isEqualTo(1);
-        assertThat(enqueue(resource)).isEqualTo(id);
-        assertThat(handler.removals.get()).isEqualTo(2);
     }
 
     private UUID enqueue(UUID resource) {

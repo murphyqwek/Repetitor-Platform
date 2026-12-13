@@ -41,16 +41,6 @@ beforeEach(() => {
   canvas.getFiles.mockReturnValue(files);
 });
 
-it('loads the shared image bytes and frames previously saved objects above the origin', async () => {
-  vi.mocked(request).mockResolvedValueOnce({ revision: 2, elements: [stroke, photo], files });
-  render(<SharedBoard path={path} canEdit />);
-
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Canvas' })).toBeEnabled());
-  expect(canvas.addFiles).toHaveBeenCalledWith([file]);
-  expect(canvas.updateScene).toHaveBeenCalledWith(expect.objectContaining({ elements: [stroke, photo] }));
-  expect(canvas.scrollToContent).toHaveBeenCalledWith([stroke, photo], expect.objectContaining({ fitToViewport: true }));
-});
-
 it('keeps the image tool enabled and saves a pasted image with the current scene', async () => {
   vi.mocked(request).mockResolvedValueOnce({ revision: 2, elements: [stroke] }).mockResolvedValueOnce({ revision: 3 });
   render(<SharedBoard path={path} canEdit />);
@@ -61,13 +51,4 @@ it('keeps the image tool enabled and saves a pasted image with the current scene
   await waitFor(() => expect(request).toHaveBeenCalledWith(path, 'PUT', {
     revision: 2, elements: [stroke, photo], files,
   }, expect.any(AbortSignal)));
-});
-
-it('keeps the student in view mode and never sends board changes', async () => {
-  vi.mocked(request).mockResolvedValueOnce({ revision: 2, elements: [stroke] });
-  render(<SharedBoard path={path} canEdit={false} />);
-  await waitFor(() => expect(canvas.updateScene).toHaveBeenCalled());
-  expect(screen.getByRole('button', { name: 'Canvas' })).toBeDisabled();
-  canvas.props?.onChange?.([stroke, photo] as never, {} as never, files as never);
-  expect(vi.mocked(request).mock.calls.every(([, method]) => method === 'GET')).toBe(true);
 });

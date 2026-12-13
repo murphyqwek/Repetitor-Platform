@@ -35,7 +35,7 @@ export function ParentStudents() {
   const activity = useResource<IdentityPage<StudentRequest>>(`/api/v1/student-requests/my?page=${page}`);
   return <>
     <section className="edu-panel">
-      <div className="edu-section-bar"><h2>Мои ученики</h2>
+      <div className="edu-section-bar"><h2>Мои дети</h2>
         <button className="edu-primary" onClick={() => setShowForm(true)}>Подать заявку</button></div>
       <Feedback message={students.error} />
       {students.loading && <Loading />}

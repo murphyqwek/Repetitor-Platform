@@ -1,5 +1,6 @@
 package tutor.educationservice.chat;
 
+import lombok.RequiredArgsConstructor;
 import java.util.UUID;
 import org.springframework.messaging.simp.*;
 import org.springframework.messaging.support.MessageBuilder;
@@ -9,14 +10,10 @@ import org.springframework.util.MimeTypeUtils;
 import tools.jackson.databind.ObjectMapper;
 
 @Component
+@RequiredArgsConstructor
 class ChatEvents {
     private final SimpMessagingTemplate broker;
     private final ObjectMapper mapper;
-
-    ChatEvents(SimpMessagingTemplate broker, ObjectMapper mapper) {
-        this.broker = broker;
-        this.mapper = mapper;
-    }
 
     void response(String session, Object event) {
         send("/user/" + session + "/queue/chat.responses", session, event);

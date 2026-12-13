@@ -2,10 +2,10 @@
 
 import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
-import { CalendarDays, ChevronLeft, ChevronRight, Plus, Repeat2 } from 'lucide-react';
-import { Actions, CursorButtons, Empty, Feedback, Field, Loading, Modal } from './controls';
+import { ChevronLeft, ChevronRight, Plus, Repeat2 } from 'lucide-react';
+import { Actions, CursorButtons, Feedback, Field, Loading, Modal } from './controls';
 import { type Calendar, type Course, type Lesson, type Series, type Conflict, EducationError,
-  clock, dayOf, describe, displayDay, lessonDurationMessage, monthName, request, useAction, useCursorPage, useResource } from './client';
+  clock, dayOf, describe, displayDay, lessonDurationMessage, monthName, request, useCursorPage, useResource } from './client';
 
 const week = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 type Plan = { kind: 'lesson' | 'series'; date?: string; lesson?: Lesson } | { kind: 'cancel'; lesson: Lesson } | { kind: 'stop'; series: Series };
@@ -17,14 +17,16 @@ function monthAt(month: string, difference: number) {
   return date.toISOString().slice(0, 7);
 }
 
-export function Schedule({ courseId, manage = false }: { courseId?: string; manage?: boolean }) {
+export function Schedule({ courseId, manage = false, canJoin = true, showSeries = manage }: {
+  courseId?: string; manage?: boolean; canJoin?: boolean; showSeries?: boolean;
+}) {
   const today = dayOf(new Date());
   const [month, setMonth] = useState(today.slice(0, 7));
   const [selected, setSelected] = useState(today);
   const [plan, setPlan] = useState<Plan>();
   const coursePath = `/courses/${courseId}`;
   const calendar = useResource<Calendar>(`${courseId ? coursePath : '/me'}/schedule?month=${month}`);
-  const series = useCursorPage<Series>(manage ? `${coursePath}/lesson-series` : null);
+  const series = useCursorPage<Series>(showSeries ? `${coursePath}/lesson-series` : null);
   const first = new Date(`${month}-01T00:00:00Z`);
   const offset = (first.getUTCDay() + 6) % 7;
   const count = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
@@ -68,7 +70,7 @@ export function Schedule({ courseId, manage = false }: { courseId?: string; mana
           <div className="edu-agenda-slot" key={lessonKey(lesson)}>
             <strong>{clock(lesson.startsAt)}–{clock(lesson.endsAt)}</strong>
             <span>{courseId ? (lesson.kind === 'RECURRING' ? 'Регулярное занятие' : 'Разовое занятие') : <LessonCourse id={lesson.courseId} />}</span>
-            <Link className="text-link" href={onlineLessonPath(lesson)}>Открыть онлайн-занятие</Link>
+            {canJoin && <Link className="text-link" href={onlineLessonPath(lesson)}>Открыть онлайн-занятие</Link>}
             {manage && <div className="edu-inline">
               <button className="edu-text-button" onClick={() => setPlan({ kind: 'lesson', lesson })}>Перенести</button>
               <button className="edu-text-button edu-danger-text" onClick={() => setPlan({ kind: 'cancel', lesson })}>Отменить</button>
@@ -80,14 +82,14 @@ export function Schedule({ courseId, manage = false }: { courseId?: string; mana
         </div>}
       </aside>
     </div>
-    {manage && <div className="edu-series">
+    {showSeries && <div className="edu-series">
       <div className="edu-section-bar"><h2>Регулярные занятия</h2></div>
       {series.loading ? <Loading /> : series.data?.items.length === 0 ? <p className="edu-muted">Регулярных занятий пока нет.</p> :
         series.data?.items.map(item => <div className="edu-row" key={item.id}><Repeat2 />
           <div className="edu-grow"><strong>{item.weekdays.map(day => week[day - 1]).join(', ')} · {item.startTime.slice(0, 5)}</strong>
             <small>{item.durationMinutes} мин · с {displayDay(item.startDate + 'T12:00:00+03:00')}
               {item.stopFromDate && ` · остановлена с ${displayDay(item.stopFromDate + 'T12:00:00+03:00')}`}</small></div>
-          {!item.stopFromDate && <button className="edu-button" onClick={() => setPlan({ kind: 'stop', series: item })}>Остановить</button>}
+          {manage && !item.stopFromDate && <button className="edu-button" onClick={() => setPlan({ kind: 'stop', series: item })}>Остановить</button>}
         </div>)}
       <CursorButtons previous={series.previous} next={series.next} loading={series.loading} />
     </div>}
