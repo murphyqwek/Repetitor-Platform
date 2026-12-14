@@ -4,7 +4,11 @@
 
 ## Локальный запуск
 
-Подготовьте `.env` и ключи по [инструкции локального запуска](../../README.md) и заполните блок `lesson` из корневого `.env.example`. Для `LESSON_EDUCATION_SIGNING_KEY` используйте отдельное значение `openssl rand -base64 32`. Оба сервиса получают этот ключ из корневого `.env`. Из корня репозитория:
+Подготовьте `.env` и ключи по [инструкции локального запуска](../../README.md) и заполните блок `lesson` из корневого `.env.example`. Для `LESSON_EDUCATION_SIGNING_KEY` используйте отдельное значение `openssl rand -base64 32`. Оба сервиса получают этот ключ из корневого `.env`.
+
+Для звонков в Firefox установите `LIVEKIT_RTC_IP` и `LIVEKIT_RTC_BIND_IP` в IPv4-адрес компьютера с Docker в локальной сети, например `192.168.1.20`. Первый адрес LiveKit передаёт браузеру как ICE-кандидат, на втором Docker публикует порты `7881/tcp` и `7882/udp`. Firefox отбрасывает loopback-кандидаты, включая `127.0.0.1`. Для браузера на том же компьютере `LIVEKIT_PUBLIC_URL` можно оставить пустым. [Описание поведения ICE в Firefox](https://bugzilla.mozilla.org/show_bug.cgi?id=1973521)
+
+Выполните из корня репозитория.
 
 ```powershell
 docker compose --profile lesson up -d --build --wait --wait-timeout 240
