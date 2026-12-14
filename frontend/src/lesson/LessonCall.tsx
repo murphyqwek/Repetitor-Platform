@@ -133,7 +133,7 @@ export function LessonCall({ path, boardUrl, raisedHands = [], children }: {
           setCall(undefined);
         });
         try {
-          await room.connect(grant.url, grant.token);
+          await room.connect(new URL(grant.url, window.location.origin).href, grant.token);
           if (!attempt.signal.aborted) refresh();
         } catch {
           if (current.current === room) current.current = null;

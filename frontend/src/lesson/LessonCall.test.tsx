@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
+import { request } from '../education/client';
 import { LessonCall } from './LessonCall';
 
 const boardUrl = '/online-lessons/course/series?date=2026-12-09&view=board';
@@ -21,6 +22,19 @@ vi.mock('../education/client', async importOriginal => ({
   ...await importOriginal<typeof import('../education/client')>(),
   request: vi.fn(),
 }));
+
+it.each([
+  ['/livekit', new URL('/livekit', window.location.origin).href],
+  ['wss://calls.example.org', 'wss://calls.example.org/'],
+])('connects to the signaling URL %s', async (url, expected) => {
+  const connect = vi.fn().mockResolvedValue(undefined);
+  livekit.room = { connect, on: vi.fn(), disconnect: vi.fn() };
+  vi.mocked(request).mockResolvedValueOnce({ url, token: 'video-grant' });
+  render(<LessonCall path="/online-lessons/room/video-token" boardUrl={boardUrl}>Доска</LessonCall>);
+
+  await userEvent.click(screen.getByRole('button', { name: 'Подключиться' }));
+  await waitFor(() => expect(connect).toHaveBeenCalledWith(expected, 'video-grant'));
+});
 
 it('keeps the opened board mounted when returning to the call and links to the same occurrence', async () => {
   const user = userEvent.setup();

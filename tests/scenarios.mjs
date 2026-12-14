@@ -120,7 +120,9 @@ export async function scenarios(origin, password) {
   const room = await teacher(lessons + '/start', 'POST', ref);
   const active = lessons + '/' + room.id;
   assert.equal((await student(active)).canEditBoard, true);
-  await student(active + '/video-token', 'POST');
+  const grant = await student(active + '/video-token', 'POST');
+  assert.equal(grant.url, '/livekit');
+  assert.equal((await fetch(new URL(grant.url, origin))).status, 200);
   await student(active + '/board', 'PUT', { revision: 0, elements: [
     { type: 'freedraw', id: 'line', points: [[0, 0], [1, 1]], isDeleted: false, version: 1, versionNonce: 1 },
   ] });

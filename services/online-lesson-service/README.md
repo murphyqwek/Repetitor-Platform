@@ -6,14 +6,15 @@
 
 Подготовьте `.env` и ключи по [инструкции локального запуска](../../README.md) и заполните блок `lesson` из корневого `.env.example`. Для `LESSON_EDUCATION_SIGNING_KEY` используйте отдельное значение `openssl rand -base64 32`. Оба сервиса получают этот ключ из корневого `.env`.
 
-Для звонков в Firefox установите `LIVEKIT_RTC_IP` и `LIVEKIT_RTC_BIND_IP` в IPv4-адрес компьютера с Docker в локальной сети, например `192.168.1.20`. Первый адрес LiveKit передаёт браузеру как ICE-кандидат, на втором Docker публикует порты `7881/tcp` и `7882/udp`. Firefox отбрасывает loopback-кандидаты, включая `127.0.0.1`. Для браузера на том же компьютере `LIVEKIT_PUBLIC_URL` можно оставить пустым. [Описание поведения ICE в Firefox](https://bugzilla.mozilla.org/show_bug.cgi?id=1973521)
+Запустите из корня репозитория на компьютере, где работает Docker. Нужен Node.js 22+.
 
-Выполните из корня репозитория.
-
-```powershell
-docker compose --profile lesson up -d --build --wait --wait-timeout 240
-Invoke-RestMethod http://localhost:8083/actuator/health/readiness
+```sh
+node Docker/local/lesson/up.mjs
 ```
+
+Скрипт выбирает IPv4-адрес компьютера с Docker для медиапортов `7881/tcp` и `7882/udp`. Если нужно выбрать другой интерфейс или запустить профиль напрямую через Compose, задайте в `.env` `LIVEKIT_RTC_IP` и `LIVEKIT_RTC_BIND_IP`. Firefox отбрасывает loopback-кандидаты, включая `127.0.0.1`. [Поведение ICE в Firefox](https://bugzilla.mozilla.org/show_bug.cgi?id=1973521)
+
+Браузер подключается к LiveKit через `/livekit` на адресе кабинета. Для внешнего LiveKit задайте `LIVEKIT_INTERNAL_URL` и `LIVEKIT_PUBLIC_URL`. Если преподаватели и ученики подключаются через интернет, стенду нужны доступный HTTPS-адрес и настроенные медиапорты LiveKit. TURN/TLS даёт запасной путь в сетях, где прямой WebRTC заблокирован. [Развёртывание LiveKit](https://docs.livekit.io/transport/self-hosting/deployment/)
 
 Для ручной проверки откройте [учебный кабинет](http://localhost:8090/learn).
 
@@ -41,4 +42,4 @@ Invoke-RestMethod http://localhost:8083/actuator/health/readiness
 
 - Браузерный кабинет работает с cookie-сессией и CSRF Identity. Шлюз Next.js передаёт Bearer JWT в Online Lesson, а сервис проверяет актуальный доступ к занятию запросом в Education.
 - Identity уже возвращает single/batch DTO пользователей. Для доступа Online Lesson к Identity нужны собственные credentials и scopes. Education предоставляет внутренний API резервирования занятия с отдельным сервисным JWT. Пакетная проверка состава курсов и подписка на события остаются в плане. Формат событий отмены и переноса определён `ScheduleEvent`.
-- Стенд закрепляет Excalidraw 0.18.1 (MIT), PDF.js 6.5.438 (Apache-2.0) и LiveKit JS 2.25.0 (Apache-2.0). Добавление элемента через `CaptureUpdateAction.NEVER` и рендер страницы PDF проверяются прямо в Next.js. Совместная синхронизация, ограничения устаревших медиагрантов, реальный WebRTC/TURN и инструменты формул и геометрии требуют дальнейшей реализации и проверки.
+- Стенд закрепляет Excalidraw 0.18.1 (MIT), PDF.js 6.5.438 (Apache-2.0) и LiveKit JS 2.25.0 (Apache-2.0). Добавление элемента через `CaptureUpdateAction.NEVER` и рендер страницы PDF проверяются прямо в Next.js. Совместная синхронизация, ограничения устаревших медиагрантов, TURN для внешнего стенда и инструменты формул и геометрии требуют дальнейшей реализации и проверки.

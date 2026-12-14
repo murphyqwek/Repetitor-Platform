@@ -11,7 +11,7 @@ const keys = resolve('.local-docker', project);
 const env = { ...process.env,
   LOCAL_DOCKER_JWT_PRIVATE_KEY_FILE: resolve(keys, 'private.pem'),
   LOCAL_DOCKER_JWT_PUBLIC_KEY_FILE: resolve(keys, 'public.pem'),
-  LIVEKIT_INTERNAL_URL: 'http://livekit:7880', LIVEKIT_PUBLIC_URL: 'ws://localhost:7880',
+  LIVEKIT_INTERNAL_URL: 'http://livekit:7880', LIVEKIT_PUBLIC_URL: '',
   NOTIFICATION_ASSIGNMENT_URL: 'http://assignment:8080', COMPOSE_PROFILES: 'lesson,notification',
   REPETITOR_EXTERNAL_VOLUMES: 'false', REPETITOR_VOLUME_PREFIX: project,
   NOTIFICATION_EMAIL_PROVIDER: 'disabled', NOTIFICATION_TELEGRAM_PROVIDER: 'disabled',

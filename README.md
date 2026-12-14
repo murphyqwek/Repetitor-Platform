@@ -15,6 +15,8 @@
 
 С готовыми `.env` и ключами запустите `docker compose up` из корня. В Docker Desktop проект отображается как `repetitor-platform`. Откройте [платформу](http://localhost:8090). API Identity, Education и Assignment доступны на портах 8080, 8081 и 8082.
 
+Чтобы запустить платформу вместе с видеозвонками, используйте `node Docker/local/lesson/up.mjs` с Node.js 22+. Скрипт определит IPv4-адрес для WebRTC. [Локальный запуск онлайн-занятий](services/online-lesson-service/README.md#локальный-запуск)
+
 Если вы переходите со старого проекта `tutor-platform-local`, остановите его и добавьте `REPETITOR_VOLUME_PREFIX=tutor-platform-local` и `REPETITOR_EXTERNAL_VOLUMES=true` в локальный `.env`, чтобы новый проект подключил существующие тома.
 
 При существующем `.env` сохраняйте пароли уже инициализированных БД и MinIO. Если каких-то переменных не хватает, сверяйтесь с `.env.example`. При переходе с отдельно запущенного Identity войдите заново.
